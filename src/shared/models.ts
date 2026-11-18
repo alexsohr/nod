@@ -42,8 +42,17 @@ export const apiKeyModelProviders = [
 ] as const;
 
 export const apiKeyConnectionProviders = [...apiKeyModelProviders, 'elevenlabs'] as const;
-export const modelProviders = [...apiKeyModelProviders, 'bifrost', 'compatible'] as const;
-export type ModelProvider = (typeof apiKeyConnectionProviders)[number] | 'bifrost' | 'compatible';
+export const modelProviders = [
+  ...apiKeyModelProviders,
+  'bifrost',
+  'compatible',
+  'n8n-gateway',
+] as const;
+export type ModelProvider =
+  | (typeof apiKeyConnectionProviders)[number]
+  | 'bifrost'
+  | 'compatible'
+  | 'n8n-gateway';
 export const usesServerAddress = (provider: ModelProvider) =>
   provider === 'compatible' || provider === 'bifrost';
 export type ModelMethod = 'api_key' | 'subscription' | 'oauth';
@@ -339,6 +348,7 @@ export const modelProviderNames = {
   'zai-coding-cn': 'Z.AI Coding China',
   bifrost: 'Bifrost',
   compatible: 'OpenAI-compatible',
+  'n8n-gateway': 'n8n Gateway',
 } as const satisfies Record<ModelProvider, string>;
 
 export const modelProviderInfo: Record<
@@ -492,6 +502,7 @@ export const modelProviderInfo: Record<
   'zai-coding-cn': { keyUrl: 'open.bigmodel.cn', env: 'ZAI_CODING_CN_API_KEY', catalog: 'bundled' },
   bifrost: { keyUrl: '', env: 'BIFROST_API_KEY', catalog: 'account' },
   compatible: { keyUrl: '', env: 'OPENAI_COMPATIBLE_API_KEY', catalog: 'account' },
+  'n8n-gateway': { keyUrl: '', env: 'N8N_GATEWAY_CONNECTION_ID', catalog: 'account' },
 };
 
 export const bedrockRegionPattern = /^[a-z]{2}(?:-[a-z]+)+-\d{1,2}$/;
