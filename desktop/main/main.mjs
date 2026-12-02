@@ -468,6 +468,12 @@ const lifecycle = createDesktopLifecycle({
     );
     await stopRuntime({ dataRoot: profileRoot, resourcesPath: engineRoot });
   },
+  replaceComputer: async () => {
+    const { replaceComputer } = await import(
+      pathToFileURL(join(engineRoot, 'desktop', 'runtime', 'index.mjs')).href
+    );
+    await replaceComputer({ dataRoot: profileRoot });
+  },
   onRuntimeStatus: (value) => {
     const runtime = {
       ...value,
@@ -3698,6 +3704,7 @@ async function prepare(options = {}) {
       secondsLeft: status.runtime.secondsLeft,
       needsRuntimeArchive: false,
       needsStorage: false,
+      needsComputerReset: false,
     });
     await lifecycle.start({ retry: options?.retry === true });
     return status;
@@ -3728,6 +3735,7 @@ async function prepare(options = {}) {
         needsRuntimeArchive: error.code === 'RUNTIME_ARCHIVE_REQUIRED',
         needsWsl: error.code === 'NOD_WSL_REQUIRED',
         needsStorage: error.code === 'NOD_COMPUTER_STORAGE_FULL',
+        needsComputerReset: error.code === 'NOD_COMPUTER_BOOT_STALLED',
         needsServerConnection: error.code === 'NOD_SERVER_TOKEN_UNAVAILABLE',
       });
       return status;
@@ -3768,6 +3776,33 @@ async function chooseComputerDirectory(parent = setupWindow) {
   )
     throw new Error('Choose a folder outside Nod’s own data.');
   await settings.save({ computerDirectory: directory });
+  return prepare({ retry: true });
+}
+
+async function resetComputer(parent = setupWindow) {
+  if (
+    process.platform === 'win32' ||
+    lifecycle.busy ||
+    quitting ||
+    !status.runtime.needsComputerReset
+  )
+    throw new Error('This setup action is unavailable.');
+  if (!lifecycle.savedDataOutsideComputer)
+    throw new Error(
+      'Nod can’t reset its private computer until your saved data has moved out of it.',
+    );
+  const { response } = await dialog.showMessageBox(parent, {
+    type: 'warning',
+    message: 'Reset your private computer?',
+    detail:
+      'Nod deletes its private computer and sets up a new one. This permanently deletes your workspace files, the tools Nod installed there and the browser profiles in Nod’s browser, including the sites you signed in to. You cannot undo this.\n\nYour conversations, memory, settings and connected apps stay.',
+    buttons: ['Reset private computer', 'Cancel'],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true,
+  });
+  if (response !== 0 || quitting || lifecycle.busy) return status;
+  await lifecycle.replaceComputer();
   return prepare({ retry: true });
 }
 
@@ -4410,6 +4445,10 @@ else {
       ipcMain.handle('nod:runtime:choose-folder', (event) => {
         allowLocalRuntime(event);
         return chooseComputerDirectory(BrowserWindow.fromWebContents(event.sender) ?? setupWindow);
+      });
+      ipcMain.handle('nod:runtime:reset-computer', (event) => {
+        allowLocalRuntime(event);
+        return resetComputer(BrowserWindow.fromWebContents(event.sender) ?? setupWindow);
       });
       ipcMain.handle('nod:chat-read:get', (event, ownerId, threadId) => {
         if (!isEngine(event)) throw new Error('This action is unavailable.');

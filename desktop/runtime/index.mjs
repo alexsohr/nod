@@ -1056,6 +1056,16 @@ export async function stopRuntime(options) {
   await stopComputer(options);
 }
 
+export async function replaceComputer({ dataRoot }) {
+  const configPath = join(dataRoot, 'desktop-runtime', 'state.json');
+  const saved = JSON.parse(await readFile(configPath, 'utf8'));
+  if (saved?.version !== 1) throw new Error('The Nod local computer configuration needs recovery.');
+  saved.initializing = true;
+  const temporary = `${configPath}.${randomBytes(6).toString('hex')}.tmp`;
+  await writeFile(temporary, JSON.stringify(saved), { mode: 0o600, flag: 'wx', flush: true });
+  await rename(temporary, configPath);
+}
+
 export async function removeProfile(options) {
   const dataRoot = resolve(options.dataRoot || options.root);
   if (process.platform === 'win32') {

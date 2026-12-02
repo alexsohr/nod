@@ -50,7 +50,7 @@ import { saveArtifactDownload } from '../main/downloads.mjs';
 import { createArtifactFiles } from '../main/artifact-files.mjs';
 import { createDesktopLifecycle, startupErrorDetails } from '../main/lifecycle.mjs';
 import { createMacEncryption } from '../main/mac-encryption.mjs';
-import { computerNames, waitFor } from '../runtime/index.mjs';
+import { computerNames, replaceComputer, waitFor } from '../runtime/index.mjs';
 import { appOpenPath } from '../main/app-links.mjs';
 import { trustSystemCertificates } from '../main/system-certificates.mjs';
 import { createStartupFeedbackClient } from '../main/feedback-client.mjs';
@@ -874,6 +874,8 @@ async function runningDesktop(
           if (prepareRuntime) return prepareRuntime(options);
           return { environment: {} };
         },
+        replaceComputer: () =>
+          replaceComputer({ dataRoot: join(paths.get('userData'), 'profiles', 'local') }),
       }),
     nativeTheme: { shouldUseDarkColors: false },
     safeStorage: storage.encryption,
@@ -1891,6 +1893,66 @@ test('a first Windows setup without disk space offers another folder and retries
     await assert.rejects(choose(event), /unavailable/);
     assert.equal(attempts, 3);
     assert.equal(f.children.length, 1);
+  } finally {
+    await f.close();
+  }
+});
+
+test('a computer that never finishes booting is replaced only after confirmation and once saved data is outside it', async (t) => {
+  let attempts = 0;
+  let answer = 1;
+  const prompts = [];
+  const database = syntheticDatabase([], true);
+  const f = await runningDesktop(t, async () => Response.json({ ok: true }), {
+    initialState: 'fresh',
+    platform: 'darwin',
+    allowStart: true,
+    openDatabase: async () => database,
+    prompt: async (options) => {
+      prompts.push(options.message);
+      return { response: answer };
+    },
+    prepareRuntime: async () => {
+      attempts++;
+      throw Object.assign(new Error('Synthetic boot stalled'), {
+        code: 'NOD_COMPUTER_BOOT_STALLED',
+      });
+    },
+  });
+  const statePath = join(f.profileRoot, 'desktop-runtime', 'state.json');
+  const saved = { version: 1, limaHome: '/synthetic', port: 54329, password: '3'.repeat(64) };
+  const failed = (count) =>
+    waitFor(
+      () => {
+        assert.equal(attempts, count);
+        assert.equal(f.status().runtime.phase, 'error');
+        assert.equal(f.status().runtime.needsComputerReset, true);
+      },
+      { attempts: 40, interval: 10 },
+    );
+  try {
+    await mkdir(dirname(statePath), { recursive: true });
+    await writeFile(statePath, JSON.stringify(saved));
+    await f.launch();
+    await f.prepare();
+    await failed(1);
+    const window = f.windows.find((window) => window.isVisible());
+    const event = { sender: window.webContents, senderFrame: window.webContents.mainFrame };
+    const reset = f.handlers.get('nod:runtime:reset-computer');
+    await assert.rejects(reset(event), /saved data has moved out/);
+    assert.deepEqual(prompts, []);
+    database.pendingMove = false;
+    await reset(event);
+    assert.deepEqual(prompts, ['Reset your private computer?']);
+    assert.deepEqual(JSON.parse(await readFile(statePath, 'utf8')), saved);
+    assert.equal(attempts, 1);
+    answer = 0;
+    await reset(event);
+    assert.deepEqual(JSON.parse(await readFile(statePath, 'utf8')), {
+      ...saved,
+      initializing: true,
+    });
+    await failed(2);
   } finally {
     await f.close();
   }
