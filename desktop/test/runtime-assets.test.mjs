@@ -4734,6 +4734,22 @@ test('native runtime can stop after the streaming runtime pack is removed', asyn
   await stop({ dataRoot, resourcesPath: root });
   assert.equal(await readFile(join(expected, 'status'), 'utf8'), 'Stopped');
   assert.equal(lookups, 0);
+  await writeFile(join(expected, 'status'), 'Running');
+  const unbooted = join(root, 'limactl-unbooted');
+  await writeFile(
+    unbooted,
+    '#!/bin/sh\ncase "$1 $2" in\n"stop --force") printf Stopped > "$LIMA_HOME/status";;\nstop*) exit 1;;\nlist*) cat "$LIMA_HOME/status";;\nesac\n',
+  );
+  await writeFile(
+    join(controlRoot, 'state.json'),
+    JSON.stringify({
+      version: 1,
+      limaHome: expected,
+      stopExecutableSha256: await retainStopExecutable(unbooted, controlRoot),
+    }),
+  );
+  await stop({ dataRoot, resourcesPath: root });
+  assert.equal(await readFile(join(expected, 'status'), 'utf8'), 'Stopped');
   await writeFile(join(controlRoot, 'limactl-stop'), 'changed binary');
   await assert.rejects(stop({ dataRoot, resourcesPath: root }), (error) => {
     assert.equal(error.code, 'NOD_RUNTIME_STOP_FAILED');

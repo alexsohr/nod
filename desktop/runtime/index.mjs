@@ -1138,14 +1138,14 @@ async function stopComputer(options) {
       LIMA_HOME: expected,
       LIMA_SSH_PORT_FORWARDER: 'true',
     };
+    const listed = () =>
+      execute(lima, ['list', '--format', '{{.Status}}', 'nod'], { env, timeout: 5000 });
     await execute(lima, ['stop', '--tty=false', 'nod'], { env, timeout: 90_000 }).catch(() => {});
+    if ((await listed().catch(() => undefined)) !== 'Stopped')
+      await execute(lima, ['stop', '--force', 'nod'], { env, timeout: 30_000 }).catch(() => {});
     await waitFor(
       async () => {
-        const status = await execute(lima, ['list', '--format', '{{.Status}}', 'nod'], {
-          env,
-          timeout: 5000,
-        });
-        if (status !== 'Stopped') throw new Error('The Nod computer is still running.');
+        if ((await listed()) !== 'Stopped') throw new Error('The Nod computer is still running.');
       },
       { attempts: 3, interval: 250 },
     );
