@@ -4524,6 +4524,36 @@ test('stopping a runtime command reports cancellation and timeouts', async () =>
       return true;
     },
   );
+  const expect = {
+    output: /SSH Local Port: \d+/,
+    within: 300,
+    message: 'Synthetic boot stalled',
+    code: 'NOD_COMPUTER_BOOT_STALLED',
+  };
+  await assert.rejects(
+    execute(
+      process.execPath,
+      ['-e', 'process.stderr.write("vm state change: running\\n"); setTimeout(() => {}, 60_000)'],
+      { timeout: 10_000, expect },
+    ),
+    (error) => {
+      assert.equal(error.message, 'Synthetic boot stalled');
+      assert.equal(error.code, 'NOD_COMPUTER_BOOT_STALLED');
+      assert.match(error.details, /vm state change: running/);
+      return true;
+    },
+  );
+  assert.equal(
+    await execute(
+      process.execPath,
+      [
+        '-e',
+        'process.stderr.write("SSH Local"); setTimeout(() => process.stderr.write(" Port: 60022\\n"), 50); setTimeout(() => console.log("ready"), 600)',
+      ],
+      { timeout: 10_000, expect },
+    ),
+    'ready',
+  );
   await assert.rejects(execute(join(tmpdir(), 'nod-synthetic-missing-program'), []), (error) => {
     assert.equal(error.code, undefined);
     assert.equal(startupErrorFacts(error).errno, 'ENOENT');

@@ -401,7 +401,16 @@ async function prepare(options, onComputerStart, progress = {}) {
   progress.step = 'start';
   status('starting', 'Starting your private computer…');
   onComputerStart();
-  await runLima(['start', '--tty=false', vm], { timeout: 600_000 });
+  await runLima(['start', '--tty=false', vm], {
+    timeout: 600_000,
+    expect: {
+      output: /SSH Local Port: \d+/,
+      within: 180_000,
+      message:
+        "Nod's private computer did not finish booting. Its system did not answer within 3 minutes.",
+      code: 'NOD_COMPUTER_BOOT_STALLED',
+    },
+  });
   try {
     await runLima(['shell', vm, 'sudo', 'bash', '-s'], { input: protectGuest });
   } catch (error) {

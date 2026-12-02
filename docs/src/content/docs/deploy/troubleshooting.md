@@ -61,6 +61,10 @@ A local Linux desktop assistant requires hardware virtualization and access to `
 
 If an older build reported `copy_file_range failed: invalid argument`, install the latest Nod bundle and retry. Nod now uses normal reads and writes to copy its first guest image. It verifies the complete copy before Lima can use it. An older empty disk is replaced only after Nod checks that every byte is zero and stops the computer. Disks with other data are kept.
 
+### The private computer does not finish booting
+
+On a Mac or Linux, if setup stops with "Nod's private computer did not finish booting" (`NOD_COMPUTER_BOOT_STALLED`), the computer started but its system did not answer within 3 minutes. Nod stops the computer and keeps its disk. Select **Try again**. If the same error returns, the computer's disk may be damaged, for example after the computer stopped while it was still running. [Report a bug](#report-a-bug-with-a-diagnostic-report) and include the startup log.
+
 ### Linux cannot save or unlock keys
 
 Start and unlock your desktop's secret store, such as GNOME Keyring or KWallet, then reopen Nod. The Flatpak uses Secret Service for saved keys and server tokens. Nod refuses plain-text storage. Keep your existing profile and secret store entries.
