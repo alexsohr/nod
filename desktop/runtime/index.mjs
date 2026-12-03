@@ -1141,11 +1141,15 @@ async function stopComputer(options) {
     const listed = () =>
       execute(lima, ['list', '--format', '{{.Status}}', 'nod'], { env, timeout: 5000 });
     await execute(lima, ['stop', '--tty=false', 'nod'], { env, timeout: 90_000 }).catch(() => {});
+    let forced;
     if ((await listed().catch(() => undefined)) !== 'Stopped')
-      await execute(lima, ['stop', '--force', 'nod'], { env, timeout: 30_000 }).catch(() => {});
+      await execute(lima, ['stop', '--force', 'nod'], { env, timeout: 30_000 }).catch((error) => {
+        forced = error;
+      });
     await waitFor(
       async () => {
-        if ((await listed()) !== 'Stopped') throw new Error('The Nod computer is still running.');
+        if ((await listed()) !== 'Stopped')
+          throw new Error('The Nod computer is still running.', { cause: forced });
       },
       { attempts: 3, interval: 250 },
     );
