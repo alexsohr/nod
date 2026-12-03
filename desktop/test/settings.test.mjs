@@ -424,6 +424,32 @@ test('a failed computer leaves the engine running and is retried only on an expl
   await lifecycle.close();
 });
 
+test('a computer that stalls during warmup can be reset while the engine still waits for Get started', async () => {
+  const statuses = [];
+  const replaced = [];
+  const lifecycle = createDesktopLifecycle({
+    openDatabase: async () => syntheticDatabase(),
+    prepareRuntime: async () => {
+      throw Object.assign(new Error('Synthetic boot stalled'), {
+        code: 'NOD_COMPUTER_BOOT_STALLED',
+      });
+    },
+    replaceComputer: async () => replaced.push('replaced'),
+    validateStart: async () => {},
+    startEngine: async () => {},
+    stopEngine: async () => {},
+    onRuntimeStatus: (value) => statuses.push(value),
+    onRuntime: () => {},
+  });
+  await assert.rejects(lifecycle.warmup(), { code: 'NOD_COMPUTER_BOOT_STALLED' });
+  assert.equal(statuses.at(-1).needsComputerReset, true);
+  assert.equal(lifecycle.busy, true);
+  assert.equal(lifecycle.computerBusy, false);
+  await lifecycle.replaceComputer();
+  assert.deepEqual(replaced, ['replaced']);
+  await lifecycle.close();
+});
+
 test('a pending data move holds the engine until the computer moves it, and a failed move fails start until an explicit retry', async () => {
   const database = syntheticDatabase([], true);
   const moves = [deferred(), deferred()];
@@ -1921,12 +1947,12 @@ test('a computer that never finishes booting is replaced only after confirmation
   });
   const statePath = join(f.profileRoot, 'desktop-runtime', 'state.json');
   const saved = { version: 1, limaHome: '/synthetic', port: 54329, password: '3'.repeat(64) };
-  const failed = (count) =>
+  const failed = (count, offered) =>
     waitFor(
       () => {
         assert.equal(attempts, count);
         assert.equal(f.status().runtime.phase, 'error');
-        assert.equal(f.status().runtime.needsComputerReset, true);
+        assert.equal(f.status().runtime.needsComputerReset, offered);
       },
       { attempts: 40, interval: 10 },
     );
@@ -1935,24 +1961,26 @@ test('a computer that never finishes booting is replaced only after confirmation
     await writeFile(statePath, JSON.stringify(saved));
     await f.launch();
     await f.prepare();
-    await failed(1);
+    await failed(1, false);
     const window = f.windows.find((window) => window.isVisible());
     const event = { sender: window.webContents, senderFrame: window.webContents.mainFrame };
     const reset = f.handlers.get('nod:runtime:reset-computer');
-    await assert.rejects(reset(event), /saved data has moved out/);
+    await assert.rejects(reset(event), /unavailable/);
     assert.deepEqual(prompts, []);
     database.pendingMove = false;
+    await f.prepare({ retry: true });
+    await failed(2, true);
     await reset(event);
     assert.deepEqual(prompts, ['Reset your private computer?']);
     assert.deepEqual(JSON.parse(await readFile(statePath, 'utf8')), saved);
-    assert.equal(attempts, 1);
+    assert.equal(attempts, 2);
     answer = 0;
     await reset(event);
     assert.deepEqual(JSON.parse(await readFile(statePath, 'utf8')), {
       ...saved,
       initializing: true,
     });
-    await failed(2);
+    await failed(3, true);
   } finally {
     await f.close();
   }

@@ -83,7 +83,8 @@ export function createDesktopLifecycle({
       needsRuntimeArchive: error.code === 'RUNTIME_ARCHIVE_REQUIRED',
       needsWsl: error.code === 'NOD_WSL_REQUIRED',
       needsStorage: error.code === 'NOD_COMPUTER_STORAGE_FULL',
-      needsComputerReset: error.code === 'NOD_COMPUTER_BOOT_STALLED',
+      needsComputerReset:
+        error.code === 'NOD_COMPUTER_BOOT_STALLED' && opened?.pendingMove === false,
     });
     if (!closed) onRuntime?.({ error });
   }
@@ -253,13 +254,15 @@ export function createDesktopLifecycle({
     get busy() {
       return Boolean(warming || serving || installing);
     },
+    get computerBusy() {
+      return Boolean(warming || installing);
+    },
     get savedDataOutsideComputer() {
       return opened?.pendingMove === false;
     },
     async replaceComputer() {
       checkOpen();
-      if (warming || serving || installing)
-        throw new Error('Wait for Nod to finish its current setup step.');
+      if (warming || installing) throw new Error('Wait for Nod to finish its current setup step.');
       if (opened?.pendingMove !== false)
         throw new Error(
           'Nod can’t reset its private computer until your saved data has moved out of it.',

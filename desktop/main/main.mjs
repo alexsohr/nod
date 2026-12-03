@@ -3735,7 +3735,8 @@ async function prepare(options = {}) {
         needsRuntimeArchive: error.code === 'RUNTIME_ARCHIVE_REQUIRED',
         needsWsl: error.code === 'NOD_WSL_REQUIRED',
         needsStorage: error.code === 'NOD_COMPUTER_STORAGE_FULL',
-        needsComputerReset: error.code === 'NOD_COMPUTER_BOOT_STALLED',
+        needsComputerReset:
+          error.code === 'NOD_COMPUTER_BOOT_STALLED' && lifecycle.savedDataOutsideComputer,
         needsServerConnection: error.code === 'NOD_SERVER_TOKEN_UNAVAILABLE',
       });
       return status;
@@ -3780,17 +3781,9 @@ async function chooseComputerDirectory(parent = setupWindow) {
 }
 
 async function resetComputer(parent = setupWindow) {
-  if (
-    process.platform === 'win32' ||
-    lifecycle.busy ||
-    quitting ||
-    !status.runtime.needsComputerReset
-  )
+  if (process.platform === 'win32' || quitting || !status.runtime.needsComputerReset)
     throw new Error('This setup action is unavailable.');
-  if (!lifecycle.savedDataOutsideComputer)
-    throw new Error(
-      'Nod can’t reset its private computer until your saved data has moved out of it.',
-    );
+  if (lifecycle.computerBusy) throw new Error('Wait for Nod to finish its current setup step.');
   const { response } = await dialog.showMessageBox(parent, {
     type: 'warning',
     message: 'Reset your private computer?',
@@ -3801,7 +3794,7 @@ async function resetComputer(parent = setupWindow) {
     cancelId: 1,
     noLink: true,
   });
-  if (response !== 0 || quitting || lifecycle.busy) return status;
+  if (response !== 0 || quitting) return status;
   await lifecycle.replaceComputer();
   return prepare({ retry: true });
 }
