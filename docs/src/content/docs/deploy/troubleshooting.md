@@ -61,9 +61,11 @@ A local Linux desktop assistant requires hardware virtualization and access to `
 
 If an older build reported `copy_file_range failed: invalid argument`, install the latest Nod bundle and retry. Nod now uses normal reads and writes to copy its first guest image. It verifies the complete copy before Lima can use it. An older empty disk is replaced only after Nod checks that every byte is zero and stops the computer. Disks with other data are kept.
 
-### The private computer does not finish booting
+### Nod's private computer did not finish booting
 
-On a Mac or Linux, if setup stops with "Nod's private computer did not finish booting" (`NOD_COMPUTER_BOOT_STALLED`), the computer started but its system did not answer within 3 minutes. Nod stops the computer and keeps its disk. Select **Try again**. If the same error returns, the computer's disk may be damaged, for example after the computer stopped while it was still running. [Report a bug](#report-a-bug-with-a-diagnostic-report) and include the startup log.
+On a Mac or Linux, this error (`NOD_COMPUTER_BOOT_STALLED`) means the computer started but its system did not answer within 3 minutes. Nod stops the computer. Select **Try again**. A computer that finished setup keeps its disk. An unfinished first setup is replaced on the next attempt, as described in [Setup fails or stops partway](#setup-fails-or-stops-partway).
+
+If the same error returns, the computer's disk may be damaged, for example after the computer stopped while it was still running. Select **Show startup log**, then [report a bug](#report-a-bug-with-a-diagnostic-report) and paste the lines around the error into your description. The diagnostic report itself doesn't include log text.
 
 ### Linux cannot save or unlock keys
 

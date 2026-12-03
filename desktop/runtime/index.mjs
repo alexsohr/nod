@@ -404,7 +404,7 @@ async function prepare(options, onComputerStart, progress = {}) {
   await runLima(['start', '--tty=false', vm], {
     timeout: 600_000,
     expect: {
-      output: /SSH Local Port: \d+/,
+      output: /The essential requirement 1 of \d+ is satisfied/,
       within: 180_000,
       message:
         "Nod's private computer did not finish booting. Its system did not answer within 3 minutes.",

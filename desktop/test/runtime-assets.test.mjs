@@ -4525,8 +4525,8 @@ test('stopping a runtime command reports cancellation and timeouts', async () =>
     },
   );
   const expect = {
-    output: /SSH Local Port: \d+/,
-    within: 300,
+    output: /The essential requirement 1 of \d+ is satisfied/,
+    within: 1000,
     message: 'Synthetic boot stalled',
     code: 'NOD_COMPUTER_BOOT_STALLED',
   };
@@ -4548,7 +4548,7 @@ test('stopping a runtime command reports cancellation and timeouts', async () =>
       process.execPath,
       [
         '-e',
-        'process.stderr.write("SSH Local"); setTimeout(() => process.stderr.write(" Port: 60022\\n"), 50); setTimeout(() => console.log("ready"), 600)',
+        'process.stderr.write("The essential requirement 1 of 3"); setTimeout(() => process.stderr.write(" is satisfied\\n"), 50); setTimeout(() => console.log("ready"), 1500)',
       ],
       { timeout: 10_000, expect },
     ),
