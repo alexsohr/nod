@@ -1,10 +1,46 @@
 import { useRef } from 'react';
-import { avatarUpload } from '../../shared/bots';
+import { avatarUpload, type BotStatus } from '../../shared/bots';
+import { defaultNodClayAvatar, parseClayAvatar } from '../../shared/clay-avatar';
+import { clayAvailable, clayStateOf, type ClayAvatarState } from '../lib/clay-avatar';
 import { BrandMark } from './brand';
+import { ClayAvatar } from './clay-avatar';
 
-type Size = 'sm' | 'md' | 'lg';
+type Size = 'sm' | 'md' | 'lg' | 'xl';
 
-export function NodAvatar({ size = 'md' }: { size?: Size }) {
+const clayPixelSize: Record<Size, number> = {
+  sm: 28,
+  md: 38,
+  lg: 60,
+  xl: 136,
+};
+
+export function NodAvatar({
+  size = 'md',
+  state = 'idle',
+  ground = false,
+  pokeable = false,
+  paused = false,
+}: {
+  size?: Size;
+  state?: ClayAvatarState;
+  ground?: boolean;
+  pokeable?: boolean;
+  paused?: boolean;
+}) {
+  if (clayAvailable()) {
+    return (
+      <span className={`av av-${size} av-clay`} aria-hidden="true">
+        <ClayAvatar
+          config={defaultNodClayAvatar}
+          state={state}
+          size={clayPixelSize[size]}
+          ground={ground}
+          pokeable={pokeable}
+          paused={paused}
+        />
+      </span>
+    );
+  }
   return (
     <span className={`av av-${size} av-nod`} aria-hidden="true">
       <BrandMark />
@@ -26,25 +62,54 @@ export function BotAvatar({
   name,
   avatar,
   size = 'md',
+  status,
+  state,
+  ground = false,
+  pokeable = false,
+  paused = false,
 }: {
   name: string;
   avatar: string;
   size?: Size;
+  status?: BotStatus;
+  state?: ClayAvatarState;
+  ground?: boolean;
+  pokeable?: boolean;
+  paused?: boolean;
 }) {
+  const clay = parseClayAvatar(avatar);
   const image = avatarUpload(avatar) ? avatar : '';
-  const glyph = avatar || [...name.trim()][0]?.toUpperCase() || '?';
-  const changeKey = useChangeKey(image || glyph);
-  const changed = changeKey ? ' av-changed' : '';
+  const glyph = (!clay && avatar) || [...name.trim()][0]?.toUpperCase() || '?';
+  const changeKey = useChangeKey(clay ? 'clay' : image || glyph);
+  const changed = changeKey && !clay ? ' av-changed' : '';
+
+  if (clay && clayAvailable()) {
+    return (
+      <span className={`av av-${size} av-clay`} aria-hidden="true">
+        <ClayAvatar
+          config={clay}
+          state={state ?? clayStateOf(status)}
+          size={clayPixelSize[size]}
+          ground={ground}
+          pokeable={pokeable}
+          paused={paused}
+          instant
+        />
+      </span>
+    );
+  }
+
   if (image)
     return (
       <span key={changeKey} className={`av av-${size} av-image${changed}`} aria-hidden="true">
         <img src={image} alt="" draggable={false} />
       </span>
     );
+
   return (
     <span
       key={changeKey}
-      className={`av av-${size}${avatar ? ' av-mark' : ''}${changed}`}
+      className={`av av-${size}${avatar && !clay ? ' av-mark' : ''}${changed}`}
       aria-hidden="true"
     >
       {glyph}

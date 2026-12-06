@@ -3906,7 +3906,7 @@ test(
       CREATE TABLE turns (
         id uuid PRIMARY KEY, owner_id text NOT NULL, thread_id uuid NOT NULL REFERENCES threads(id),
         session_id uuid NOT NULL, parent_turn_id uuid REFERENCES turns(id), message_id uuid,
-        task_id uuid, task_revision integer, source text NOT NULL, source_id text,
+        bot_id uuid, task_id uuid, task_revision integer, source text NOT NULL, source_id text,
         channel text NOT NULL DEFAULT 'web', channel_source_id text, prompt text NOT NULL DEFAULT '',
         status text NOT NULL DEFAULT 'queued', waiting_reason text, error text, proactive boolean NOT NULL DEFAULT false,
         background boolean NOT NULL DEFAULT false, automatic boolean NOT NULL DEFAULT false,
@@ -4005,12 +4005,54 @@ test(
         personal.manage(
           'schedule_update',
           { id: created.id, title: 'Synthetic Tuesday check' },
-          undefined,
+          { sourceMessageId: msgId, turnId },
           { client },
         ),
       singlePool,
     )) as Schedule;
     assert.equal(updated.title, 'Synthetic Tuesday check');
+
+    const botId = randomUUID();
+    const botTurnId = randomUUID();
+    await singlePool.query(
+      "INSERT INTO turns(id,owner_id,thread_id,session_id,bot_id,source,prompt,status) VALUES($1,$2,$3,$1,$4,'user','Create bot schedule','running')",
+      [botTurnId, ownerId, threadId, botId],
+    );
+    const botSchedule = (await transaction(
+      (client) =>
+        personal.manage(
+          'schedule_create',
+          {
+            title: 'Synthetic bot check',
+            prompt: 'Check synthetic bot inbox.',
+            kind: 'recurring',
+            cron: '0 10 * * 1',
+            timeZone: 'UTC',
+          },
+          { sourceMessageId: null, turnId: botTurnId },
+          { client },
+        ),
+      singlePool,
+    )) as Schedule;
+    assert.equal(botSchedule.botId, botId);
+    const mainSchedules = (await personal.manage(
+      'schedule_list',
+      {},
+      { sourceMessageId: msgId, turnId },
+    )) as Schedule[];
+    const botSchedules = (await personal.manage(
+      'schedule_list',
+      {},
+      { sourceMessageId: null, turnId: botTurnId },
+    )) as Schedule[];
+    assert.deepEqual(
+      mainSchedules.map((item) => item.id),
+      [created.id],
+    );
+    assert.deepEqual(
+      botSchedules.map((item) => item.id),
+      [botSchedule.id],
+    );
 
     await transaction(
       (client) =>

@@ -24,7 +24,6 @@ import {
   Trash2,
   type IconComponent,
 } from '../components/icons';
-import { PageHeader } from '../components/page-title';
 import {
   Button,
   Dialog,
@@ -270,7 +269,6 @@ export function Artifacts() {
     <ArtifactWorkspace files={files} className="artifacts-workspace">
       <div className="artifacts-scroll">
         <div className="content-page secondary-page artifacts-page">
-          <PageHeader path="/artifacts" />
           <div className="artifacts-toolbar">
             <SearchField
               className="artifacts-search"

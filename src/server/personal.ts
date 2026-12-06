@@ -53,7 +53,12 @@ export function createPersonalService(dependencies: PersonalDependencies) {
   const preferences = createPreferencesStore(pool, ownerId, dependencies.analytics);
   const schedules = createSchedules(dependencies);
   const memory = dependencies.memory;
-  async function assertOwnTarget(action: string, args: Record<string, unknown>, turnId?: string) {
+  async function assertOwnTarget(
+    action: string,
+    args: Record<string, unknown>,
+    turnId?: string,
+    client?: PoolClient,
+  ) {
     const kind = ['schedule_update', 'schedule_pause', 'schedule_cancel'].includes(action)
       ? 'schedules'
       : action === 'model_select' && args.scope === 'schedule'
@@ -70,7 +75,7 @@ export function createPersonalService(dependencies: PersonalDependencies) {
           statusCode: 400,
         },
       );
-    const { rows } = await pool.query<{ own: boolean }>(
+    const { rows } = await (client ?? pool).query<{ own: boolean }>(
       `SELECT t.bot_id IS NOT DISTINCT FROM u.bot_id AS own FROM ${kind} t
        JOIN turns u ON u.id=$3 AND u.owner_id=t.owner_id WHERE t.owner_id=$1 AND t.id=$2::uuid`,
       [ownerId, id.data, turnId],
@@ -292,9 +297,9 @@ export function createPersonalService(dependencies: PersonalDependencies) {
       afterCommit(options?.client ?? pool, refresh);
       return result;
     }
-    await assertOwnTarget(action, args, provenance?.turnId);
+    await assertOwnTarget(action, args, provenance?.turnId, options?.client);
     if (action === 'schedule_list') {
-      const chat = await turnChat(provenance?.turnId);
+      const chat = await turnChat(provenance?.turnId, options?.client ?? pool);
       return (await schedules.list()).filter((schedule) => (schedule.botId ?? null) === chat);
     }
     if (action === 'schedule_record_observation')
@@ -324,7 +329,7 @@ export function createPersonalService(dependencies: PersonalDependencies) {
       if (!memory) throw new Error('Memory is unavailable.');
       const result = await memory.control(
         args,
-        await turnChat(provenance?.turnId),
+        await turnChat(provenance?.turnId, options?.client ?? pool),
         options?.client,
       );
       if (result.cleared) remembered('clear', 'agent');
@@ -337,7 +342,7 @@ export function createPersonalService(dependencies: PersonalDependencies) {
       const result = await memory.forget(
         input.path,
         input.note,
-        await turnChat(provenance?.turnId),
+        await turnChat(provenance?.turnId, options?.client ?? pool),
         options?.client,
       );
       remembered('forget', 'agent');

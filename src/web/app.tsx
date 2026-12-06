@@ -361,6 +361,7 @@ function Workspace({
                   key={openBot.id}
                   bot={openBot}
                   focusMessageId={botFocus?.botId === openBot.id ? botFocus.messageId : undefined}
+                  onReturnToMemory={onReturnToMemory}
                   ownerId={ownerId}
                   state={state}
                   streams={streams}
@@ -511,7 +512,7 @@ function AuthenticatedApp({
   const [browserNotificationTarget, setBrowserNotificationTarget] = useState<string>();
   const [memorySource, setMemorySource] = useState(false);
   useEffect(() => {
-    if (path !== '/') setMemorySource(false);
+    if (path !== '/' && !botIdOf(path)) setMemorySource(false);
   }, [path]);
   useEffect(() => {
     const focus = (event: Event) => {

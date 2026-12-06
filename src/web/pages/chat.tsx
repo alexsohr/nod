@@ -52,6 +52,7 @@ import { ArtifactWorkspace } from '../components/artifact-drawer';
 import { PrivateEntryWorkspace } from '../components/private-entry';
 import { PhoneOfferCard } from '../components/phone-offer';
 import { BrandMark } from '../components/brand';
+import { NodAvatar } from '../components/bot-avatar';
 import { FeedbackLauncher } from '../components/feedback-discovery';
 import { Button, Notice } from '../components/ui';
 import type { ModelSelection } from '../../shared/models';
@@ -137,7 +138,7 @@ function atOrBefore(
 function Welcome() {
   return (
     <div className="welcome">
-      <BrandMark />
+      <NodAvatar size="xl" ground pokeable />
       <h2>What’s on your mind?</h2>
     </div>
   );

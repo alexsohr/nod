@@ -18,6 +18,7 @@ export function BotChat({
   onRead,
   onFeedback,
   focusMessageId,
+  onReturnToMemory,
 }: {
   bot: Bot;
   ownerId: string;
@@ -30,6 +31,7 @@ export function BotChat({
   onRead(chatId: string, at: string): void;
   onFeedback?(): void;
   focusMessageId?: string;
+  onReturnToMemory?(): void;
 }) {
   const [page, setPage] = useState<MessageHistoryPage | null>(null);
   const [failure, setFailure] = useState('');
@@ -122,6 +124,7 @@ export function BotChat({
             toolbarActions={tools}
             readUnavailable
             initialFocusMessageId={focusMessageId}
+            onReturnToMemory={onReturnToMemory}
             onFeedback={onFeedback}
             empty={<BotEmpty bot={bot} />}
           />

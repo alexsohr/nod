@@ -2290,6 +2290,7 @@ async function loadTurnContext(turn: any, dependencies: ThreadDependencies) {
       threadId,
       undefined,
       turn.background ? { turnId: turn.id, sessionId: turn.session_id } : undefined,
+      turn.bot_id ?? null,
     ),
     pool.query<{ id: string; uid: number; name: string; job: string; instructions: string }>(
       'SELECT id,uid,name,job,instructions FROM bots WHERE owner_id=$1 AND archived_at IS NULL ORDER BY created_at,id',
@@ -3255,10 +3256,17 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       currentLanguage:
         turn.background && ownerTask
           ? () =>
-              loadConversationLanguage(pool, ownerId, threadId, undefined, {
-                turnId,
-                sessionId: turn.session_id,
-              })
+              loadConversationLanguage(
+                pool,
+                ownerId,
+                threadId,
+                undefined,
+                {
+                  turnId,
+                  sessionId: turn.session_id,
+                },
+                turn.bot_id ?? null,
+              )
           : undefined,
       createAudio: async (text) => {
         explicitAudio = true;

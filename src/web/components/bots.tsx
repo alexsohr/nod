@@ -12,12 +12,15 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import type { Activity } from '../../shared/contracts';
-import { botInstructionsLimit, botEmojis, botNameLimit } from '../../shared/bots';
+import { botEmojis, botInstructionsLimit, botNameLimit } from '../../shared/bots';
+import { defaultNodClayAvatar, parseClayAvatar, pickBotClayAvatar } from '../../shared/clay-avatar';
 import { api, errorMessage } from '../lib/api';
 import { botActivity, botLine, botPath, type Bot } from '../lib/bots';
-import { Plus, Settings, X } from './icons';
+import { clayAvailable, clayStateOf } from '../lib/clay-avatar';
+import { Pencil, Plus, Settings, X } from './icons';
 import { NodModelName, BotModel } from './model-choices';
 import { NodAvatar, BotAvatar } from './bot-avatar';
+import { ClayAvatarDialog } from './clay-avatar-dialog';
 import { LiveLine } from './live-line';
 import { sidebarItems } from '../lib/navigation';
 import { Button, Dialog, DialogContent, DialogTitle, Input, Loading, Notice } from './ui';
@@ -241,7 +244,7 @@ export function BotNav({
           .join(', ')}
         onClick={link('/')}
       >
-        <NodAvatar />
+        <NodAvatar state={nodWorking ? 'working' : 'idle'} />
         <span className="bot-meta">
           <span className="bot-name">Nod</span>
           <span className={`bot-sub${nodUnread ? ' bot-sub-unread' : ''}`}>
@@ -297,7 +300,7 @@ export function BotNav({
                     openMenu(bot, { x: box.left + 24, y: box.bottom });
                   }}
                 >
-                  <BotAvatar name={bot.name} avatar={bot.avatar} />
+                  <BotAvatar name={bot.name} avatar={bot.avatar} status={bot.status} />
                   <span className="bot-meta">
                     <span className="bot-name">{bot.name}</span>
                     <span className={`bot-sub${isUnread ? ' bot-sub-unread' : ''}`}>
@@ -376,7 +379,7 @@ export function ChatTop({
           onClick={panel.toggle}
         >
           {bot ? (
-            <BotAvatar name={bot.name} avatar={bot.avatar} size="sm" />
+            <BotAvatar name={bot.name} avatar={bot.avatar} status={bot.status} size="sm" />
           ) : (
             <NodAvatar size="sm" />
           )}
@@ -436,9 +439,11 @@ function resizedImage(file: File) {
 
 function AvatarMenu({
   onPick,
+  onCustomize,
   onClose,
 }: {
   onPick(next: string): Promise<unknown> | void;
+  onCustomize?(): void;
   onClose(): void;
 }) {
   const [tab, setTab] = useState<'emoji' | 'upload'>('emoji');
@@ -456,6 +461,19 @@ function AvatarMenu({
   };
   return (
     <div className="avatar-menu" role="dialog" aria-label="Change avatar">
+      {onCustomize && clayAvailable() && (
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          onClick={() => {
+            onClose();
+            onCustomize();
+          }}
+        >
+          Customize 3D avatar…
+        </Button>
+      )}
       <div className="avatar-tabs" role="tablist">
         {(
           [
@@ -514,29 +532,34 @@ function AvatarMenu({
 function AvatarField({
   name,
   avatar,
+  status,
   onPick,
 }: {
   name: string;
   avatar: string;
+  status?: Bot['status'];
   onPick(next: string): Promise<unknown> | void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [clayOpen, setClayOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
   const root = useRef<HTMLSpanElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const close = () => {
-    setOpen(false);
+  const closeMenu = () => {
+    setMenuOpen(false);
     trigger.current?.focus();
   };
   useEffect(() => {
-    if (!open) return;
+    if (!menuOpen) return;
     const outside = (event: PointerEvent) => {
-      if (!root.current?.contains(event.target as Node)) setOpen(false);
+      if (!root.current?.contains(event.target as Node)) setMenuOpen(false);
     };
     const key = (event: globalThis.KeyboardEvent) => {
       if (event.key !== 'Escape') return;
       event.preventDefault();
       event.stopPropagation();
-      close();
+      closeMenu();
     };
     document.addEventListener('pointerdown', outside, true);
     window.addEventListener('keydown', key, true);
@@ -544,20 +567,71 @@ function AvatarField({
       document.removeEventListener('pointerdown', outside, true);
       window.removeEventListener('keydown', key, true);
     };
-  }, [open]);
+  }, [menuOpen]);
+  const fallback = parseClayAvatar(avatar) ?? defaultNodClayAvatar;
   return (
     <span className="avatar-wrap" ref={root}>
       <button
         ref={trigger}
         type="button"
         className="avatar-button"
-        aria-expanded={open}
+        aria-expanded={menuOpen || clayOpen}
         aria-label="Change avatar"
-        onClick={() => setOpen((value) => !value)}
+        onClick={() => {
+          if (clayAvailable()) {
+            setError('');
+            setClayOpen(true);
+          } else {
+            setMenuOpen((value) => !value);
+          }
+        }}
+        onContextMenu={(event) => {
+          if (!clayAvailable()) return;
+          event.preventDefault();
+          setMenuOpen(true);
+        }}
       >
-        <BotAvatar name={name} avatar={avatar} size="lg" />
+        <BotAvatar name={name} avatar={avatar} status={status} size="lg" />
+        <span className="avatar-edit-badge" aria-hidden="true">
+          <Pencil size={11} />
+        </span>
       </button>
-      {open && <AvatarMenu onPick={onPick} onClose={close} />}
+      {menuOpen && (
+        <AvatarMenu
+          onPick={onPick}
+          onCustomize={() => {
+            setError('');
+            setClayOpen(true);
+          }}
+          onClose={closeMenu}
+        />
+      )}
+      <ClayAvatarDialog
+        open={clayOpen}
+        mode="edit"
+        title={`Edit ${name}`}
+        initialName={name}
+        canEditName={false}
+        avatar={avatar}
+        fallbackAvatar={fallback}
+        busy={busy}
+        error={error}
+        onClearError={() => setError('')}
+        onOpenChange={setClayOpen}
+        onSubmit={async ({ avatar: next }) => {
+          setBusy(true);
+          setError('');
+          try {
+            await onPick(next);
+            toast('Avatar updated');
+            setClayOpen(false);
+          } catch (cause) {
+            setError(errorMessage(cause));
+          } finally {
+            setBusy(false);
+          }
+        }}
+      />
     </span>
   );
 }
@@ -573,9 +647,15 @@ export function NewBotDialog({ bots, onCreated }: { bots: Bot[]; onCreated(bot: 
   taken.current = bots;
   useEffect(() => {
     const show = () => {
-      const free = botEmojis.filter((emoji) => !taken.current.some((bot) => bot.avatar === emoji));
-      const choices = free.length ? free : botEmojis;
-      setAvatar(choices[Math.floor(Math.random() * choices.length)]!);
+      if (clayAvailable()) {
+        setAvatar(pickBotClayAvatar(taken.current.map((bot) => bot.avatar)));
+      } else {
+        const free = botEmojis.filter(
+          (emoji) => !taken.current.some((bot) => bot.avatar === emoji),
+        );
+        const choices = free.length ? free : botEmojis;
+        setAvatar(choices[Math.floor(Math.random() * choices.length)]!);
+      }
       setName('');
       setError('');
       createdBot.current = false;
@@ -584,15 +664,15 @@ export function NewBotDialog({ bots, onCreated }: { bots: Bot[]; onCreated(bot: 
     window.addEventListener('nod:new-bot', show);
     return () => window.removeEventListener('nod:new-bot', show);
   }, []);
-  async function create() {
-    if (busy || !name.trim()) return;
+  async function create(nextName: string, nextAvatar: string) {
+    if (busy || !nextName.trim()) return;
     setBusy(true);
     setError('');
     try {
       const created = await api<Bot>('/api/bots', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ name, avatar }),
+        body: JSON.stringify({ name: nextName, avatar: nextAvatar }),
       });
       botsChanged();
       createdBot.current = true;
@@ -603,6 +683,26 @@ export function NewBotDialog({ bots, onCreated }: { bots: Bot[]; onCreated(bot: 
     } finally {
       setBusy(false);
     }
+  }
+  if (clayAvailable()) {
+    const fallback = parseClayAvatar(avatar) ?? defaultNodClayAvatar;
+    return (
+      <ClayAvatarDialog
+        open={open}
+        mode="create"
+        initialName=""
+        avatar={avatar}
+        fallbackAvatar={fallback}
+        busy={busy}
+        error={error}
+        onClearError={() => setError('')}
+        onOpenChange={setOpen}
+        onCloseAutoFocus={(event) => {
+          if (createdBot.current) event.preventDefault();
+        }}
+        onSubmit={({ name: nextName, avatar: nextAvatar }) => create(nextName, nextAvatar)}
+      />
+    );
   }
   return (
     <Dialog open={open} onOpenChange={(next) => !busy && setOpen(next)}>
@@ -618,7 +718,7 @@ export function NewBotDialog({ bots, onCreated }: { bots: Bot[]; onCreated(bot: 
           autoComplete="off"
           onSubmit={(event) => {
             event.preventDefault();
-            void create();
+            void create(name, avatar);
           }}
         >
           <div className="new-bot-identity">
@@ -819,10 +919,11 @@ export function BotPanel({
               key={bot.id}
               name={bot.name}
               avatar={bot.avatar}
+              status={bot.status}
               onPick={(avatar) => changeBot(bot.id, { avatar })}
             />
           ) : (
-            <NodAvatar size="lg" />
+            <NodAvatar size="lg" pokeable />
           )}
           <div className="panel-identity-text">
             {bot ? (
@@ -894,7 +995,14 @@ export function BotPanel({
 export function BotEmpty({ bot }: { bot: Bot }): ReactNode {
   return (
     <div className="bot-empty-chat">
-      <BotAvatar name={bot.name} avatar={bot.avatar} size="lg" />
+      <BotAvatar
+        name={bot.name}
+        avatar={bot.avatar}
+        state={clayStateOf(bot.status)}
+        size="xl"
+        ground
+        pokeable
+      />
       <p>Hi, I’m {bot.name}. What can I take off your plate?</p>
       {bot.job && <p className="bot-empty-job">{bot.job}</p>}
     </div>

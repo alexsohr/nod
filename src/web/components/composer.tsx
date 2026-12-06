@@ -346,6 +346,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
   useEffect(flushDraft, [draftKey, replyTo, attachments, privateReply, editor]);
   useEffect(() => {
     const receive = (event: Event) => {
+      if (!active && window.location.pathname !== '/artifacts') return;
       const item = (event as CustomEvent<ImagePreview>).detail;
       if (!item || !validArtifact(item.url)) return;
       const artifact = artifactFromPreview(item);
@@ -364,7 +365,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     };
     window.addEventListener('nod:attach-artifact', receive);
     return () => window.removeEventListener('nod:attach-artifact', receive);
-  }, [editor]);
+  }, [editor, active]);
   useEffect(() => {
     mounted.current = true;
     const refresh = () => void renewAttachments();
@@ -755,6 +756,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     upload: (files, method) => void upload(files, method),
   };
   useEffect(() => {
+    if (!active) return;
     const drop = (event: DragEvent) => {
       if (
         event.defaultPrevented ||
@@ -782,7 +784,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
       window.removeEventListener('drop', drop);
       window.removeEventListener('dragover', over);
     };
-  }, [editor]);
+  }, [editor, active]);
   const pendingUploads = attachments.filter((item) => item.state !== 'ready').length;
   const images = useMemo(
     () =>

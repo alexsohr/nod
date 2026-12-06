@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isClayAvatar } from './clay-avatar.ts';
 import { isMessageReaction } from './emoji.ts';
 import type { ModelSelection } from './models';
 
@@ -11,6 +12,7 @@ const uploaded =
 
 export const botAvatarSchema = z.union([
   z.literal(''),
+  z.string().refine(isClayAvatar, 'Choose a valid avatar.'),
   z.string().refine(isMessageReaction, 'Choose one emoji.'),
   z.string().regex(uploaded),
 ]);

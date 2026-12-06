@@ -213,7 +213,6 @@ import {
   enqueueTurn,
   initializeThreads,
   lockThread,
-  turnChat,
   reactToAssistantMessage,
   resumeAfterConnection,
   resumeAfterPayment,
@@ -1776,7 +1775,8 @@ async function initializeApplication(
         return;
       if (action === 'NOD_limits_update') limitsInput.parse(args);
       else if (action === 'NOD_bot_create') botCreate.parse(args);
-      else if (action === 'NOD_bot_update') await bots.get(pool, botAction.parse(args).id);
+      else if (action === 'NOD_bot_update')
+        await bots.get(client ?? pool, botAction.parse(args).id);
       else if (action.startsWith('NOD_')) {
         if (
           ['NOD_schedule_update', 'NOD_schedule_pause', 'NOD_schedule_cancel'].includes(action) &&
@@ -2631,13 +2631,6 @@ async function initializeApplication(
               'schedule_pause',
             ].includes(action)
           ) {
-            if (
-              action === 'schedule_create' &&
-              (await turnOrigin(turn.turnId))?.source === 'schedule'
-            )
-              throw new Error(
-                'A scheduled run cannot create schedules. Do the work this schedule asks for in this run instead.',
-              );
             await personal.assertOwnTarget(action, args, turn.turnId);
           }
           if ((action === 'skill_save' || action === 'skill_patch') && turn.chat)

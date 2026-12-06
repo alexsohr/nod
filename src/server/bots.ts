@@ -6,13 +6,13 @@ import {
   botAvatarSchema,
   botInstructionsLimit,
   botJobLimit,
-  botEmojis,
   botName,
   botNameLimit,
   type Bot,
   avatarUpload,
   type BotStatus,
 } from '../shared/bots.ts';
+import { pickBotClayAvatar } from '../shared/clay-avatar.ts';
 import type { ModelSelection } from '../shared/models.ts';
 import { modelSelectionInput } from './models.ts';
 import { activeThreadSql } from './history.ts';
@@ -201,9 +201,7 @@ export function createBots(options: {
           [ownerId],
         )
       ).rows;
-      const free = botEmojis.filter((emoji) => !used.some((row) => row.avatar === emoji));
-      const choices = free.length ? free : botEmojis;
-      avatar = choices[Math.floor(Math.random() * choices.length)]!;
+      avatar = pickBotClayAvatar(used.map((row) => row.avatar));
     } else await keepAvatar(client, avatar);
     const model = profile.model ?? options.nodModel?.();
     if (!model) throw failure('Connect a model in Settings before you add a bot.', 409);

@@ -1141,6 +1141,7 @@ export function createSchedules(dependencies: ScheduleDependencies) {
       activeRun: activeRuns.get(row.id) ?? null,
       baselineObservation: row.baselineObservation,
       watch: row.watch,
+      botId: row.botId,
       model: row.model,
       monthlyUsd: monthly.get(row.id) ?? null,
     }));
