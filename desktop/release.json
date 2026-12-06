@@ -1,10 +1,10 @@
 {
-  "version": "0.10.5",
-  "previousTag": "nod-v0.10.4",
-  "source": "f3188d4badd4c735789b26a669485935f675e40f",
-  "highlights": "This update gets Nod's browser and workspace working on more Windows PCs, and helps new users find a good next step.\n\n## 🪟 Browser and workspace on more Windows PCs\n\nNod's browser and workspace run in Windows Subsystem for Linux (WSL). If your PC doesn't have it, the Windows installer now offers to install it, then asks whether to restart now or later. Nod opens after the restart, and chat works before it.\n\nSet up Nod earlier and still see \"Nod's browser and workspace aren't available\"? Nod asks you once, the next time you open it. Select **Install WSL**, approve the administrator request, and restart your PC.\n\n## 👋 A next step when you're new\n\nIf you're new and go quiet after Nod's first answer, Nod suggests one thing it can do next, based on an app it read, like your inbox. Select it or reply yes to start. It only does this once.\n\n## Fixed in this release\n\n- **Connecting apps in the web app:** the sign-in window for apps like Gmail and Outlook no longer closes as soon as it opens.",
+  "version": "0.10.9",
+  "previousTag": "nod-v0.10.8",
+  "source": "116133938f00d54f1c31665d6cf0918078749297",
+  "highlights": "## 🗂️ Everything Nod makes, in one place\n\nThe new **Artifacts** screen keeps every page, document, slide deck, spreadsheet and image Nod shares with you. Search, sort and filter by type. When Nod shares an updated file, it saves a new version. Download pages as PDF and spreadsheets as CSV or Excel.\n\nNod also makes better-designed pages, such as specs, runbooks, weekly updates and meeting notes, with light and dark themes.\n\n## Also in this release\n\n- **Memory:** Nod remembers facts and preferences you mention without being asked, and saves what it learns from multi-step work.\n- **Scheduled page:** Your schedules show first. Finished tasks stay collapsed below them.\n- **Sign-in:** \"Continue with Google\" and other sign-in popups now work in the browser handoff.\n- **Language:** A running task replies in the language of your latest message.\n- **Notification rules:** Nod tells you about new changes your rule asks for, instead of saving them silently.",
   "video": {
-    "url": "https://github.com/user-attachments/assets/85adb814-1646-40bc-9c43-5872ee7afacc",
-    "releaseSha256": "0e83d9032d64644e7c7eae1e24f18a7ee9abbf2e073981c66fb13ad2a7a9f2f8"
+    "url": "https://github.com/user-attachments/assets/208d0f39-36b8-4d7f-af4a-c5e6d8247a2b",
+    "releaseSha256": "71bc4cb2d11863a2e9416d31cb7816d729b7657de813422f785afd6c37a07734"
   }
 }

@@ -23,7 +23,7 @@ const utc = (column: string) =>
 const ownerText = `SELECT m.id,m.text,m.bot_id,${utc('m.created_at')} AS at,(SELECT time_zone FROM preferences p WHERE p.owner_id=m.owner_id) AS zone FROM messages m
   WHERE m.owner_id=$1 AND m.role='user' AND m.approval_answer IS NULL AND length(m.text)<=4000 AND NOT EXISTS (
     SELECT 1 FROM messages offer, jsonb_array_elements(offer.suggestions->'tasks') task
-    WHERE offer.owner_id=m.owner_id AND offer.thread_id=m.thread_id AND task->>'title'=m.text)`;
+    WHERE offer.owner_id=m.owner_id AND offer.thread_id=m.thread_id AND offer.suggestions IS NOT NULL AND task->>'title'=m.text)`;
 export const learnableText = `${ownerText} AND m.attachments='[]'::jsonb AND NOT ${withdrawnSql('m')}
   AND m.created_at<=now()-interval '10 minutes'
   AND NOT EXISTS (SELECT 1 FROM approvals a WHERE a.owner_id=m.owner_id AND a.source_message_id=m.id AND a.action='NOD_memory_save')`;
@@ -167,7 +167,8 @@ export function createMemoryLearning(options: {
   async function remember(
     raw: unknown,
     sourceMessageId: string | null,
-    commit: <T>(write: () => Promise<T>) => Promise<T> = (write) => write(),
+    commit: <T>(write: (client?: import('pg').PoolClient) => Promise<T>) => Promise<T> = (write) =>
+      write(),
     signal?: AbortSignal,
     chat: string | null = null,
   ) {
@@ -235,7 +236,7 @@ export function createMemoryLearning(options: {
     signal?.throwIfAborted();
     if (!reply.success)
       throw new Error('The memory model gave no usable answer. Nothing was saved.');
-    const changes = await commit(() =>
+    const changes = await commit((client) =>
       options.memory.edit(
         (fresh) => {
           if (fresh.generation !== tree.generation)
@@ -250,7 +251,7 @@ export function createMemoryLearning(options: {
           if (rejected.length) throw new Error(`Nothing was saved. ${notSaved(rejected)}`);
           return applied;
         },
-        { chat },
+        { chat, client },
       ),
     );
     report(changes, 'agent');

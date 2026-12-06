@@ -4,6 +4,7 @@ import type { TrustBecause } from './trust';
 import type { AnswerChoices } from './answer-choices';
 import type { ModelIssue, ModelSelection, WorkKind } from './models';
 import type { Bot } from './bots';
+import type { ArtifactType } from './attachment-kind';
 export type TurnStatus = 'queued' | 'running' | 'succeeded' | 'waiting' | 'failed' | 'cancelled';
 export interface Artifact {
   id: string;
@@ -12,6 +13,17 @@ export interface Artifact {
   size: number;
   url: string;
   source?: 'browser_screenshot' | 'sticker' | 'sticker-preview' | 'location' | 'contact';
+  version?: { id: string; version: number; title: string; type: ArtifactType };
+}
+export interface ArtifactVersion {
+  version: number;
+  createdAt: string;
+  artifact: Artifact;
+}
+export interface ArtifactEntry extends ArtifactVersion {
+  id: string;
+  title: string;
+  type: ArtifactType;
 }
 export type MessageReaction = string;
 export type AgentReactionResult =
@@ -269,10 +281,12 @@ export interface AppState {
   turns: Turn[];
   activity?: Activity[];
   phoneOffer?: PhoneOffer;
+  sleepNotice?: true;
   configuration: Configuration;
 }
 export interface PhoneOffer {
   turnId?: string;
+  messageId?: string;
   channels: ChannelProvider[];
 }
 export interface MessageHistoryPage {
@@ -300,6 +314,7 @@ export interface Task {
   status: TaskStatus;
   question: string | null;
   questionMessageId?: string | null;
+  finishMessageId?: string | null;
   browserHandoff?: boolean;
   waitingFor: TaskWait[];
   nextCheck: string | null;
@@ -382,6 +397,7 @@ export interface ScheduleRun {
   messagePreview: string | null;
   messageText: string | null;
   attachmentMessageId: string | null;
+  quiet?: boolean;
   costUsd?: number | null;
 }
 export interface ScheduleHistory {
@@ -417,6 +433,8 @@ export interface ChannelLinkStatus {
     | 'failed';
   qr?: string;
   expiresAt?: string;
+  rescan?: boolean;
+  linkedAt?: string;
   accountHandle?: string;
   accountName?: string;
   error?: string;

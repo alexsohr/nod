@@ -85,27 +85,45 @@ export async function importMemoryFile(store: PrivateObjectStore, directory: str
 export function createMemoryService(options: {
   pool: Pick<Pool, 'query'>;
   ownerId: string;
-  store: PrivateObjectStore;
+  store: PrivateObjectStore & { forClient?(client: Pick<Pool, 'query'>): PrivateObjectStore };
   analytics?: CaptureAnalytics;
 }) {
-  async function load() {
-    const object = await options.store.read(key, maxBytes);
-    return { tree: parse(object?.bytes), bytes: object?.bytes, version: object?.version ?? null };
+  const storeFor = (client?: Pick<Pool, 'query'>) =>
+    client && options.store.forClient ? options.store.forClient(client) : options.store;
+  let cached: { version: string; bytes: Uint8Array; tree: Tree } | undefined;
+
+  async function load(client?: Pick<Pool, 'query'>, mutable = false) {
+    const object = await storeFor(client).read(key, maxBytes);
+    if (!object) {
+      if (!client) cached = undefined;
+      return { tree: parse(undefined), bytes: undefined, version: null };
+    }
+    if (!client && !mutable && cached && cached.version === object.version)
+      return { tree: cached.tree, bytes: cached.bytes, version: cached.version };
+    const tree = parse(object.bytes);
+    if (!client && !mutable) cached = { version: object.version, bytes: object.bytes, tree };
+    return { tree, bytes: object.bytes, version: object.version };
   }
 
   async function edit<T>(
     change: (tree: Tree) => T,
-    { allowDisabled = false, chat }: { allowDisabled?: boolean; chat?: string | null } = {},
+    {
+      allowDisabled = false,
+      chat,
+      client,
+    }: { allowDisabled?: boolean; chat?: string | null; client?: Pick<Pool, 'query'> } = {},
   ): Promise<T> {
+    const activeStore = storeFor(client);
     for (let attempt = 0; ; attempt++) {
-      const current = await load();
+      const current = await load(client, true);
       if (!current.tree.enabled && !allowDisabled) throw new Error('Memory is turned off.');
       const result = chat === undefined ? change(current.tree) : within(current.tree, chat, change);
       const bytes = render(current.tree);
       if (current.bytes ? Buffer.from(current.bytes).equals(bytes) : isEmpty(current.tree))
         return result;
       try {
-        await options.store.write(key, bytes, { expectedVersion: current.version });
+        await activeStore.write(key, bytes, { expectedVersion: current.version });
+        cached = undefined;
         return result;
       } catch (error) {
         if (!(error instanceof ObjectStoreConflict) || attempt === 2) throw error;
@@ -164,8 +182,8 @@ export function createMemoryService(options: {
     ].join('\n');
   }
 
-  async function watermark() {
-    const { rows } = await options.pool.query(
+  async function watermark(client: Pick<Pool, 'query'> = options.pool) {
+    const { rows } = await client.query(
       `SELECT to_char(now() AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS now`,
     );
     return `${rows[0].now}/${nilId}`;
@@ -174,8 +192,9 @@ export function createMemoryService(options: {
   async function currentSource(
     provenance: { sourceMessageId: string | null; turnId: string },
     quote: string,
+    client: Pick<Pool, 'query'> = options.pool,
   ) {
-    const source = await options.pool.query(
+    const source = await client.query(
       "SELECT text FROM messages WHERE id=$1 AND owner_id=$2 AND role='user' AND turn_id=$3",
       [id.parse(provenance.sourceMessageId), options.ownerId, id.parse(provenance.turnId)],
     );
@@ -183,10 +202,10 @@ export function createMemoryService(options: {
       throw new Error('The complete current owned user message is required.');
   }
 
-  async function control(raw: unknown, chat?: string | null) {
+  async function control(raw: unknown, chat?: string | null, client?: Pick<Pool, 'query'>) {
     const input = controlInput.parse(raw);
     const capture = snapshotAnalytics(options.analytics);
-    const mark = await watermark();
+    const mark = await watermark(client);
     const result = await edit(
       (tree) => {
         const before = { enabled: tree.enabled };
@@ -203,7 +222,7 @@ export function createMemoryService(options: {
         tree.retries = 0;
         return { before, after: { enabled: tree.enabled }, cleared: input.clear };
       },
-      { allowDisabled: true, chat },
+      { allowDisabled: true, chat, client },
     );
     captureSettingChanges(capture, 'agent', result.before, result.after, {
       enabled: 'memory_enabled',
@@ -216,7 +235,12 @@ export function createMemoryService(options: {
     return chat === undefined || (entry?.bot ?? null) === chat ? entry?.text : undefined;
   }
 
-  async function forget(raw: unknown, expected?: string, chat?: string | null) {
+  async function forget(
+    raw: unknown,
+    expected?: string,
+    chat?: string | null,
+    client?: Pick<Pool, 'query'>,
+  ) {
     const target = path.parse(raw);
     return edit(
       (tree) => {
@@ -238,7 +262,7 @@ export function createMemoryService(options: {
         tree.entries = tree.entries.filter((item) => item !== entry);
         return { ok: true };
       },
-      { allowDisabled: true, chat },
+      { allowDisabled: true, chat, client },
     );
   }
 
@@ -574,8 +598,8 @@ export function createMemoryService(options: {
         }),
       };
     },
-    note: async (raw: unknown, chat?: string | null) =>
-      noteText((await load()).tree, path.parse(raw), chat),
+    note: async (raw: unknown, chat?: string | null, client?: Pick<Pool, 'query'>) =>
+      noteText((await load(client)).tree, path.parse(raw), chat),
     dropBot,
   };
 }
