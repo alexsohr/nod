@@ -1,9 +1,15 @@
 import type { MouseEvent } from 'react';
 import { settingsSections } from './account-settings';
 import type { AccountControls } from './account-menu';
+import { Gauge, Vault } from './icons';
 
 const plain = (event: MouseEvent) =>
   !(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0);
+
+const settingsPages = [
+  { path: '/usage', label: 'Usage', icon: Gauge },
+  { path: '/vault', label: 'Vault', icon: Vault },
+] as const;
 
 export function SettingsNav({
   path,
@@ -38,6 +44,25 @@ export function SettingsNav({
           ))}
         </ul>
       )}
+      <ul className="settings-nav-ruled">
+        {settingsPages.map((item) => (
+          <li key={item.path}>
+            <a
+              href={item.path}
+              className="settings-nav-item"
+              aria-current={path === item.path ? 'page' : undefined}
+              onClick={(event) => {
+                if (!plain(event)) return;
+                event.preventDefault();
+                onNavigate(item.path);
+              }}
+            >
+              <item.icon size={16} aria-hidden="true" />
+              <span>{item.label}</span>
+            </a>
+          </li>
+        ))}
+      </ul>
     </nav>
   );
 }

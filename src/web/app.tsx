@@ -170,7 +170,7 @@ function Workspace({
   );
   const bots = state?.bots ?? [];
   const openBot = bots.find((bot) => bot.id === openBotId);
-  const inSettings = path.startsWith('/settings');
+  const inSettings = path.startsWith('/settings') || path === '/usage' || path === '/vault';
   useEffect(() => {
     const changed = () => void refresh();
     window.addEventListener('nod:bots-changed', changed);
@@ -276,12 +276,13 @@ function Workspace({
   return (
     <div
       ref={shell}
-      className={`app-shell${panelHidden ? ' panel-hidden' : ''}${entering ? ' shell-entering' : ''}${settingsPage(path) ? ' settings-open' : ''}`}
+      className={`app-shell${panelHidden ? ' panel-hidden' : ''}${entering ? ' shell-entering' : ''}${inSettings ? ' settings-open' : ''}`}
     >
       <PanelProvider
         path={path}
         bot={path === '/' ? undefined : openBot}
         available={path === '/' || Boolean(openBot)}
+        onNavigate={navigate}
       >
         <a href="#workspace" className="skip-link">
           Skip to content
@@ -315,7 +316,7 @@ function Workspace({
               tabIndex={-1}
             >
               {inSettings && <SettingsNav path={path} account={account} onNavigate={navigate} />}
-              <PageHeader path={path} />
+              {!inSettings && <PageHeader path={path} />}
               <div className="chat-route chat-surface" hidden={path !== '/'}>
                 {state && <ChatTop toolsRef={setMainTools} />}
                 {state ? (
@@ -502,13 +503,14 @@ function AuthenticatedApp({
   useEffect(() => {
     if (settingsOpen) setSettingsMounted(true);
   }, [settingsOpen]);
+  const inSettingsArea = settingsOpen || path === '/usage' || path === '/vault';
   const settingsReturn = useRef<{ path: string; trigger: HTMLElement | null }>({
-    path: settingsOpen || path === '/memory' ? '/' : path,
+    path: inSettingsArea || path === '/memory' ? '/' : path,
     trigger: null,
   });
   useEffect(() => {
-    if (!settingsOpen && path !== '/memory') settingsReturn.current = { path, trigger: null };
-  }, [path, settingsOpen]);
+    if (!inSettingsArea && path !== '/memory') settingsReturn.current = { path, trigger: null };
+  }, [path, inSettingsArea]);
   const [browserNotificationTarget, setBrowserNotificationTarget] = useState<string>();
   const [memorySource, setMemorySource] = useState(false);
   useEffect(() => {
@@ -536,7 +538,12 @@ function AuthenticatedApp({
     settingsSections.find((section) => section.label === tab)?.path ?? '/settings';
   const openSettings = (tab: AccountTab, trigger?: HTMLElement) => {
     const current = window.location.pathname;
-    if (!settingsPage(current) && current !== '/memory')
+    if (
+      !settingsPage(current) &&
+      current !== '/usage' &&
+      current !== '/vault' &&
+      current !== '/memory'
+    )
       settingsReturn.current = {
         path: current,
         trigger:

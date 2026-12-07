@@ -11,12 +11,16 @@ import {
   type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
-import type { Activity } from '../../shared/contracts';
+import type { Activity, Schedule } from '../../shared/contracts';
 import { botEmojis, botInstructionsLimit, botNameLimit } from '../../shared/bots';
 import { defaultNodClayAvatar, parseClayAvatar, pickBotClayAvatar } from '../../shared/clay-avatar';
 import { api, errorMessage } from '../lib/api';
 import { botActivity, botLine, botPath, type Bot } from '../lib/bots';
 import { clayAvailable, clayStateOf } from '../lib/clay-avatar';
+import { useDateFormat } from '../lib/date-format';
+import { scheduleDate, scheduleLabel } from '../lib/schedules';
+import { schedulesPath } from '../lib/schedule-reconciliation';
+import { usePageData } from '../hooks/use-page-data';
 import { Pencil, Plus, Settings, X } from './icons';
 import { NodModelName, BotModel } from './model-choices';
 import { NodAvatar, BotAvatar } from './bot-avatar';
@@ -178,6 +182,8 @@ function ContextMenu({
   );
 }
 
+const sidebarFootPaths = new Set(['/apps', '/channels', '/artifacts']);
+
 export function BotNav({
   bots,
   activity,
@@ -231,7 +237,7 @@ export function BotNav({
   return (
     <nav className="bot-nav" aria-label="Chats">
       <div className="bot-top">
-        <Button variant="ghost" size="icon" aria-label="New bot" onClick={newBot}>
+        <Button variant="ghost" size="icon" aria-label="New nod" onClick={newBot}>
           <Plus size={16} aria-hidden="true" />
         </Button>
       </div>
@@ -265,62 +271,65 @@ export function BotNav({
         ) : null}
       </a>
       {bots.length > 0 && (
-        <ul className="bot-list">
-          {bots.map((bot) => {
-            const active = bot.id === activeId;
-            const isUnread = !active && unread(bot);
-            const live = botActivity(activity, bot.id);
-            return (
-              <li key={bot.id} className={fresh.has(bot.id) ? 'bot-fresh' : ''}>
-                <a
-                  href={botPath(bot.id)}
-                  className="bot-item"
-                  aria-current={active ? 'page' : undefined}
-                  aria-label={[
-                    bot.name,
-                    bot.status === 'needs_you'
-                      ? 'needs you'
-                      : bot.status === 'working'
-                        ? 'working'
-                        : null,
-                    isUnread ? 'unread' : null,
-                  ]
-                    .filter(Boolean)
-                    .join(', ')}
-                  onClick={link(botPath(bot.id))}
-                  onContextMenu={(event) => {
-                    event.preventDefault();
-                    openMenu(bot, { x: event.clientX, y: event.clientY });
-                  }}
-                  onKeyDown={(event: KeyboardEvent) => {
-                    if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10'))
-                      return;
-                    event.preventDefault();
-                    const box = event.currentTarget.getBoundingClientRect();
-                    openMenu(bot, { x: box.left + 24, y: box.bottom });
-                  }}
-                >
-                  <BotAvatar name={bot.name} avatar={bot.avatar} status={bot.status} />
-                  <span className="bot-meta">
-                    <span className="bot-name">{bot.name}</span>
-                    <span className={`bot-sub${isUnread ? ' bot-sub-unread' : ''}`}>
-                      {bot.status === 'working' ? (
-                        <LiveLine item={live} history={false} />
-                      ) : (
-                        botLine(bot)
-                      )}
+        <>
+          <hr className="bot-divider" aria-hidden="true" />
+          <ul className="bot-list">
+            {bots.map((bot) => {
+              const active = bot.id === activeId;
+              const isUnread = !active && unread(bot);
+              const live = botActivity(activity, bot.id);
+              return (
+                <li key={bot.id} className={fresh.has(bot.id) ? 'bot-fresh' : ''}>
+                  <a
+                    href={botPath(bot.id)}
+                    className="bot-item"
+                    aria-current={active ? 'page' : undefined}
+                    aria-label={[
+                      bot.name,
+                      bot.status === 'needs_you'
+                        ? 'needs you'
+                        : bot.status === 'working'
+                          ? 'working'
+                          : null,
+                      isUnread ? 'unread' : null,
+                    ]
+                      .filter(Boolean)
+                      .join(', ')}
+                    onClick={link(botPath(bot.id))}
+                    onContextMenu={(event) => {
+                      event.preventDefault();
+                      openMenu(bot, { x: event.clientX, y: event.clientY });
+                    }}
+                    onKeyDown={(event: KeyboardEvent) => {
+                      if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10'))
+                        return;
+                      event.preventDefault();
+                      const box = event.currentTarget.getBoundingClientRect();
+                      openMenu(bot, { x: box.left + 24, y: box.bottom });
+                    }}
+                  >
+                    <BotAvatar name={bot.name} avatar={bot.avatar} status={bot.status} />
+                    <span className="bot-meta">
+                      <span className="bot-name">{bot.name}</span>
+                      <span className={`bot-sub${isUnread ? ' bot-sub-unread' : ''}`}>
+                        {bot.status === 'working' ? (
+                          <LiveLine item={live} history={false} />
+                        ) : (
+                          botLine(bot)
+                        )}
+                      </span>
                     </span>
-                  </span>
-                  <RowMarker bot={bot} unread={isUnread} />
-                </a>
-              </li>
-            );
-          })}
-        </ul>
+                    <RowMarker bot={bot} unread={isUnread} />
+                  </a>
+                </li>
+              );
+            })}
+          </ul>
+        </>
       )}
       <div className="bot-foot">
         {sidebarItems
-          .filter((item) => item.path !== '/')
+          .filter((item) => sidebarFootPaths.has(item.path))
           .map((item) => (
             <a
               key={item.path}
@@ -713,7 +722,7 @@ export function NewBotDialog({ bots, onCreated }: { bots: Bot[]; onCreated(bot: 
           if (createdBot.current) event.preventDefault();
         }}
       >
-        <DialogTitle>New bot</DialogTitle>
+        <DialogTitle>New nod</DialogTitle>
         <form
           autoComplete="off"
           onSubmit={(event) => {
@@ -841,11 +850,13 @@ export function PanelProvider({
   path,
   bot,
   available,
+  onNavigate,
   children,
 }: {
   path: string;
   bot?: Bot;
   available: boolean;
+  onNavigate(path: string): void;
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -868,6 +879,7 @@ export function PanelProvider({
         <BotPanel
           bot={bot}
           closing={!shown}
+          onNavigate={onNavigate}
           onClose={close}
           onClosed={() => setLeavingFrom(undefined)}
         />
@@ -876,14 +888,74 @@ export function PanelProvider({
   );
 }
 
+function PanelSchedules({
+  botId,
+  onNavigate,
+  onClose,
+}: {
+  botId?: string;
+  onNavigate(path: string): void;
+  onClose(): void;
+}) {
+  const dateFormat = useDateFormat();
+  const { data, loading, error } = usePageData<Schedule[]>(schedulesPath);
+  const items = (data ?? []).filter((item) => (botId ? item.botId === botId : !item.botId));
+  return (
+    <div className="panel-section">
+      <div className="panel-section-head">
+        <span>Scheduled</span>
+        <a
+          href="/tasks"
+          className="panel-section-link"
+          onClick={(event) => {
+            if (!plain(event)) return;
+            event.preventDefault();
+            onClose();
+            onNavigate('/tasks');
+          }}
+        >
+          Manage
+        </a>
+      </div>
+      {error && !data ? (
+        <Notice kind="error">{error}</Notice>
+      ) : loading && !data ? (
+        <Loading label="Loading scheduled tasks…" />
+      ) : items.length > 0 ? (
+        <div className="panel-rows">
+          {items.map((item) => {
+            const timing =
+              item.kind === 'once'
+                ? item.runAt
+                  ? scheduleDate(item.runAt, item.timeZone, dateFormat)
+                  : 'One time'
+                : scheduleLabel(item.cron ?? '', dateFormat);
+            const meta = !item.enabled ? `Paused · ${timing}` : timing;
+            return (
+              <div key={item.id} className="panel-row panel-schedule-item">
+                <span className="panel-schedule-title">{item.title}</span>
+                <span className="panel-schedule-meta">{meta}</span>
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <p className="panel-note">No scheduled tasks yet.</p>
+      )}
+    </div>
+  );
+}
+
 export function BotPanel({
   bot,
   closing,
+  onNavigate,
   onClose,
   onClosed,
 }: {
   bot?: Bot;
   closing: boolean;
+  onNavigate(path: string): void;
   onClose(): void;
   onClosed(): void;
 }) {
@@ -956,6 +1028,7 @@ export function BotPanel({
                 </div>
               </div>
             </div>
+            <PanelSchedules botId={bot.id} onNavigate={onNavigate} onClose={onClose} />
           </>
         ) : (
           <>
@@ -981,9 +1054,10 @@ export function BotPanel({
                 </div>
               </div>
             </div>
+            <PanelSchedules onNavigate={onNavigate} onClose={onClose} />
             <p className="panel-note">
               Nod can’t be renamed or removed. It holds your Vault, approvals and settings, and
-              every bot’s actions go through its trust check.
+              every nod’s actions go through its trust check.
             </p>
           </>
         )}

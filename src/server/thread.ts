@@ -688,17 +688,12 @@ export async function insertAssistantMessage(
     }
   }
   if (replyToMessageId === undefined) replyToMessageId = turn.taskMessageId ?? null;
+  const botId = turn.chat !== undefined ? turn.chat : await turnChat(turn.turnId, client);
   if (replyToMessageId)
-    await assertReplyTarget(
-      client,
-      turn.threadId,
-      replyToMessageId,
-      false,
-      turn.chat !== undefined ? turn.chat : await turnChat(turn.turnId, client),
-    );
+    await assertReplyTarget(client, turn.threadId, replyToMessageId, false, botId);
   const id = randomUUID();
   await client.query(
-    'INSERT INTO messages(id,owner_id,role,text,thread_id,turn_id,attachments,stream_id,reply_to_message_id,presentation,answer_choices) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',
+    'INSERT INTO messages(id,owner_id,role,text,thread_id,turn_id,attachments,stream_id,reply_to_message_id,presentation,answer_choices,bot_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)',
     [
       id,
       ownerId,
@@ -711,6 +706,7 @@ export async function insertAssistantMessage(
       replyToMessageId ?? null,
       visual ? JSON.stringify(visual) : null,
       choices ? JSON.stringify(choices) : null,
+      botId,
     ],
   );
   if (analytics) {
@@ -981,7 +977,7 @@ export async function submitUserMessage(
     if (options.clientMessageId) {
       const previous = (
         await client.query(
-          'SELECT id,owner_id,role,text,display_text,audio_caption,thread_id,turn_id,attachments,reply_to_message_id,reply_quote,question_answer,card_choice,approval_answer,(SELECT a.id FROM approvals a WHERE a.execution_turn_id=messages.turn_id AND a.owner_id=messages.owner_id LIMIT 1) AS approval_id FROM messages WHERE id=$1',
+          'SELECT id,owner_id,role,text,display_text,audio_caption,thread_id,turn_id,bot_id,attachments,reply_to_message_id,reply_quote,question_answer,card_choice,approval_answer,(SELECT a.id FROM approvals a WHERE a.execution_turn_id=messages.turn_id AND a.owner_id=messages.owner_id LIMIT 1) AS approval_id FROM messages WHERE id=$1',
           [options.clientMessageId],
         )
       ).rows[0];
@@ -990,6 +986,7 @@ export async function submitUserMessage(
           previous.owner_id !== ownerId ||
           previous.role !== 'user' ||
           previous.thread_id !== thread.id ||
+          (previous.bot_id ?? null) !== botId ||
           previous.text !== text ||
           previous.display_text !== (options.displayText ?? null) ||
           previous.audio_caption !== (options.audioCaption ?? null) ||
@@ -1115,8 +1112,8 @@ export async function submitUserMessage(
       !String(options.sourceId ?? '').startsWith('reaction-reply:');
     const startAfter = coalesce ? new Date(Date.now() + burstCoalesceMs) : null;
     await client.query(
-      `INSERT INTO turns(id,owner_id,thread_id,source,source_id,message_id,prompt,channel,session_id,background,parent_turn_id,status,finished_at,withdrawn,start_after)
-       VALUES($1,$2,$3,'user',$4,$5,$6,$7,$8,$9,$10,$11,CASE WHEN $11='cancelled' THEN now() END,$11='cancelled',$12)`,
+      `INSERT INTO turns(id,owner_id,thread_id,source,source_id,message_id,prompt,channel,session_id,background,parent_turn_id,status,finished_at,withdrawn,start_after,bot_id)
+       VALUES($1,$2,$3,'user',$4,$5,$6,$7,$8,$9,$10,$11,CASE WHEN $11='cancelled' THEN now() END,$11='cancelled',$12,$13)`,
       [
         turnId,
         ownerId,
@@ -1130,6 +1127,7 @@ export async function submitUserMessage(
         question?.id ?? null,
         live ? 'queued' : 'cancelled',
         startAfter,
+        botId,
       ],
     );
     if (taskTarget) await taskTarget.record(turnId);
@@ -1152,7 +1150,7 @@ export async function submitUserMessage(
     }
     const prepared = (await options.prepareAttachments?.(client, thread.id)) ?? [];
     await client.query(
-      "INSERT INTO messages(id,owner_id,role,text,display_text,thread_id,turn_id,attachments,reply_to_message_id,reply_quote,audio_caption,question_answer,card_choice) VALUES($1,$2,'user',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
+      "INSERT INTO messages(id,owner_id,role,text,display_text,thread_id,turn_id,attachments,reply_to_message_id,reply_quote,audio_caption,question_answer,card_choice,bot_id) VALUES($1,$2,'user',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)",
       [
         messageId,
         ownerId,
@@ -1166,6 +1164,7 @@ export async function submitUserMessage(
         options.audioCaption ?? null,
         options.questionAnswer ? JSON.stringify(options.questionAnswer) : null,
         options.cardChoice === true,
+        botId,
       ],
     );
     if (live) await sendDrain(client, thread.id, startAfter ?? undefined);

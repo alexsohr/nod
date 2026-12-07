@@ -8,6 +8,7 @@ import {
   abortTurns,
   enqueueTurn,
   lockThread,
+  turnChat,
   withTurnLock,
   type SubmitUserMessageResult,
   type TurnRef,
@@ -820,9 +821,10 @@ export async function createApprovals(
         return { cached: false as const, authorMessageId: inspected.authorMessageId };
       }
       const messageId = randomUUID();
+      const botId = turn.chat !== undefined ? turn.chat : await turnChat(turn.turnId, client);
       await client.query(
-        "INSERT INTO messages(id,owner_id,thread_id,turn_id,role,text) VALUES($1,$2,$3,$4,'assistant',$5)",
-        [messageId, ownerId, turn.threadId, turn.turnId, question],
+        "INSERT INTO messages(id,owner_id,thread_id,turn_id,role,text,bot_id) VALUES($1,$2,$3,$4,'assistant',$5,$6)",
+        [messageId, ownerId, turn.threadId, turn.turnId, question, botId],
       );
       const approval = (
         await client.query(
@@ -978,6 +980,7 @@ export async function createApprovals(
         ? 'The user declined the saved action. Do not execute it or ask for it again. Continue only other already-authorized work, or finish quietly.'
         : `The user declined the saved action with the reply below. Do not execute it or ask for it again. Their reply decides the rest of this work: when it asks you to stop, stop now and finish your task as cancelled if you are running one. A reply that only declines lets you continue other already-authorized work, or finish quietly.\nReply: ${JSON.stringify(input.text)}`;
     const background = Boolean(approval.turn_background);
+    const botId = input.botId ?? null;
     const turnId = await enqueueTurn(
       background ? `${prompt}\nThe request was: ${approval.turn_prompt}` : prompt,
       {
@@ -988,6 +991,7 @@ export async function createApprovals(
         background,
         sessionId: approval.turn_session_id,
         parentTurnId: approval.turn_id,
+        botId,
         client,
       },
     );
@@ -998,7 +1002,7 @@ export async function createApprovals(
       ownerId,
     ]);
     await client.query(
-      "INSERT INTO messages(id,owner_id,role,text,display_text,thread_id,turn_id,reply_to_message_id,approval_answer) VALUES($1,$2,'user',$3,$4,$5,$6,$7,$8)",
+      "INSERT INTO messages(id,owner_id,role,text,display_text,thread_id,turn_id,reply_to_message_id,approval_answer,bot_id) VALUES($1,$2,'user',$3,$4,$5,$6,$7,$8,$9)",
       [
         messageId,
         ownerId,
@@ -1008,6 +1012,7 @@ export async function createApprovals(
         turnId,
         input.replyToMessageId ?? null,
         input.clicked ? approved : null,
+        botId,
       ],
     );
     await client.query('UPDATE approvals SET status=$2,execution_turn_id=$3 WHERE id=$1', [
@@ -1207,11 +1212,16 @@ export async function createApprovals(
         'UPDATE messages SET hidden_at=now() WHERE owner_id=$1 AND id=ANY($2::uuid[])',
         [ownerId, messageIds],
       );
-    let tasks: Array<{ id: string; turn_id: string; thread_id: string }>;
+    let tasks: Array<{ id: string; turn_id: string; thread_id: string; bot_id: string | null }>;
     try {
       tasks = (
-        await client.query<{ id: string; turn_id: string; thread_id: string }>(
-          `SELECT t.id,t.turn_id,u.thread_id FROM tasks t
+        await client.query<{
+          id: string;
+          turn_id: string;
+          thread_id: string;
+          bot_id: string | null;
+        }>(
+          `SELECT t.id,t.turn_id,u.thread_id,u.bot_id FROM tasks t
            JOIN turns u ON u.id=t.turn_id AND u.owner_id=t.owner_id AND u.task_id=t.id
            WHERE t.owner_id=$1 AND t.state='open' AND u.id=ANY($2::uuid[])
            ORDER BY t.id FOR UPDATE OF t NOWAIT`,
@@ -1229,14 +1239,15 @@ export async function createApprovals(
     for (const task of tasks) {
       const messageId = randomUUID();
       await client.query(
-        `INSERT INTO messages(id,owner_id,thread_id,turn_id,role,text)
-         VALUES($1,$2,$3,$4,'assistant',$5)`,
+        `INSERT INTO messages(id,owner_id,thread_id,turn_id,role,text,bot_id)
+         VALUES($1,$2,$3,$4,'assistant',$5,$6)`,
         [
           messageId,
           ownerId,
           task.thread_id,
           task.turn_id,
           'The schedule has changed. This task is still open. Reply here if you want to continue it.',
+          task.bot_id ?? null,
         ],
       );
       await client.query(

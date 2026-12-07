@@ -156,7 +156,7 @@ export function ChatTools({
       : []),
     {
       id: 'new-bot',
-      label: 'New bot',
+      label: 'New nod',
       action: newBot,
     },
     ...bots

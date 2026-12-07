@@ -79,7 +79,8 @@ export function BotAvatar({
 }) {
   const clay = parseClayAvatar(avatar);
   const image = avatarUpload(avatar) ? avatar : '';
-  const glyph = (!clay && avatar) || [...name.trim()][0]?.toUpperCase() || '?';
+  const rawGlyph = avatar && !avatar.startsWith('clay:') ? avatar : '';
+  const glyph = (!clay && rawGlyph) || [...name.trim()][0]?.toUpperCase() || '?';
   const changeKey = useChangeKey(clay ? 'clay' : image || glyph);
   const changed = changeKey && !clay ? ' av-changed' : '';
 
@@ -109,7 +110,7 @@ export function BotAvatar({
   return (
     <span
       key={changeKey}
-      className={`av av-${size}${avatar && !clay ? ' av-mark' : ''}${changed}`}
+      className={`av av-${size}${rawGlyph && !clay ? ' av-mark' : ''}${changed}`}
       aria-hidden="true"
     >
       {glyph}

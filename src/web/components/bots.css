@@ -183,6 +183,11 @@
     -webkit-app-region: no-drag;
   }
 }
+.bot-divider {
+  margin: 6px 10px;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
 .bot-list {
   display: flex;
   flex-direction: column;
@@ -645,6 +650,51 @@ button.panel-row-head {
   padding: 2px 14px 14px;
   animation: bot-rise 220ms var(--ease-enter);
 }
+.panel-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.panel-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 2px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+.panel-section-link {
+  color: var(--muted-foreground);
+  font-size: 12.5px;
+  font-weight: 400;
+  text-decoration: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .panel-section-link:hover {
+    color: var(--foreground);
+  }
+}
+.panel-schedule-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 14px;
+}
+.panel-schedule-title {
+  overflow: hidden;
+  font-size: 13.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.panel-schedule-meta {
+  overflow: hidden;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 .panel-note {
   margin: 0;
   padding: 0 2px;
@@ -876,9 +926,16 @@ button.panel-row-head {
     overflow-x: auto;
     padding: 16px;
   }
-  .settings-nav-title,
-  .settings-nav-ruled {
+  .settings-nav-title {
     display: none !important;
+  }
+  .settings-nav-ruled {
+    margin-top: 0 !important;
+    padding-top: 0 !important;
+    margin-left: 8px !important;
+    padding-left: 8px !important;
+    border-top: 0;
+    border-left: 1px solid var(--border);
   }
   .settings-nav ul {
     flex-direction: row;
@@ -920,6 +977,7 @@ button.panel-row-head {
   }
   .bot-brand .bot-meta,
   .bot-brand > .bot-dot,
+  .bot-divider,
   .bot-foot-item span {
     display: none;
   }

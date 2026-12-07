@@ -6335,6 +6335,41 @@ test(
               }),
               /another chat/,
             );
+            const sharedClientMessageId = randomUUID();
+            const firstBotTurn = await thread.submitUserMessage('Synthetic shared id message', [], {
+              botId: bot,
+              clientMessageId: sharedClientMessageId,
+            });
+            created.push(firstBotTurn.turnId);
+            await waitFor(settled(firstBotTurn.turnId));
+            const sameBotRetry = await thread.submitUserMessage('Synthetic shared id message', [], {
+              botId: bot,
+              clientMessageId: sharedClientMessageId,
+            });
+            assert.equal(sameBotRetry.turnId, firstBotTurn.turnId);
+            assert.equal(sameBotRetry.messageId, firstBotTurn.messageId);
+            await assert.rejects(
+              thread.submitUserMessage('Synthetic shared id message', [], {
+                clientMessageId: sharedClientMessageId,
+              }),
+              (error: unknown) => (error as { statusCode?: number }).statusCode === 409,
+            );
+            const otherBot = randomUUID();
+            await db.pool.query(
+              `INSERT INTO bots(id,owner_id,name,job,avatar,model,uid) VALUES($1,$2,'Synthetic second bot','Synthetic job','🧾','{"connectionId":"00000000-0000-4000-8000-000000000000","modelId":"synthetic","effort":"medium"}',100001)`,
+              [otherBot, ownerId],
+            );
+            try {
+              await assert.rejects(
+                thread.submitUserMessage('Synthetic shared id message', [], {
+                  botId: otherBot,
+                  clientMessageId: sharedClientMessageId,
+                }),
+                (error: unknown) => (error as { statusCode?: number }).statusCode === 409,
+              );
+            } finally {
+              await db.pool.query('UPDATE bots SET archived_at=now() WHERE id=$1', [otherBot]);
+            }
             const botWords = await recentOwnerWords(
               db.pool,
               ownerId,
