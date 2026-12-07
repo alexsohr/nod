@@ -385,12 +385,6 @@
 :root[data-desktop='true'] .chat-surface .chat-page .conversation-scroll {
   padding-top: 66px;
 }
-.chat-page .message-assistant .message-bubble > .message-body {
-  border-radius: 16px 16px 16px 4px;
-}
-.chat-page .message-user .message-bubble > .message-body {
-  border-radius: 16px 16px 4px 16px;
-}
 .bot-empty-chat {
   display: flex;
   flex-direction: column;
