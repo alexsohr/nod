@@ -1269,7 +1269,6 @@ async function initializeApplication(
     nodModel: () => adapters.models?.view().selection ?? null,
     clearBrowser: (id) => adapters.computer.clear(id),
     removeSchedule: (id) => personal.removeSchedule(id),
-    removeMemory: (id) => memory.dropBot(id),
     retireWorkspace: async (bot) => {
       const thread = await pool.query<{ id: string }>(
         'SELECT id FROM threads WHERE owner_id=$1 AND archived_at IS NULL',

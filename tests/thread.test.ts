@@ -13929,7 +13929,13 @@ test(
         (await memory.find({ query: 'Iberdrola' })).map((note) => note.bot),
         [penny],
       );
-      await memory.dropBot(penny);
+      await pool.query(
+        `INSERT INTO bots(id,owner_id,name,job,instructions,avatar,model,uid,archived_at)
+         VALUES($1,$2,'Penny','Bills','','','{"connectionId":"c","modelId":"m","effort":"medium"}',100000,now())`,
+        [penny, ownerId],
+      );
+      assert.equal(await memory.note(billPath, null), bill.text);
+      await memory.forget(billPath, undefined, null);
       assert.deepEqual(await owners(), { 'Lives in Barcelona.': 'nod' });
     } finally {
       await close();

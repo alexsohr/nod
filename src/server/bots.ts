@@ -81,7 +81,6 @@ export function createBots(options: {
   nodModel?: () => ModelSelection | null;
   clearBrowser?: (id: string) => Promise<unknown>;
   removeSchedule?: (id: string) => Promise<unknown>;
-  removeMemory?: (id: string) => Promise<unknown>;
   retireWorkspace?: (bot: { id: string; uid: number }) => Promise<unknown>;
 }) {
   const { pool, ownerId } = options;
@@ -296,7 +295,6 @@ export function createBots(options: {
         for (const schedule of schedules.rows) await options.removeSchedule?.(schedule.id);
         await options.retireWorkspace?.(bot);
         await options.clearBrowser?.(bot.id);
-        await options.removeMemory?.(bot.id);
         await pool.query('UPDATE bots SET retired_at=now() WHERE id=$1 AND owner_id=$2', [
           bot.id,
           ownerId,
