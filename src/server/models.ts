@@ -230,6 +230,8 @@ function sameAccount(
   const saved = row.credential;
   if (value.type === 'oauth') return saved?.type === 'oauth' && saved.accountId === value.accountId;
   if (value.type === 'endpoint') return saved?.type === 'endpoint' && saved.url === value.url;
+  if (value.type === 'n8n-gateway')
+    return saved?.type === 'n8n-gateway' && saved.connectionId === value.connectionId;
   return JSON.stringify(saved) === JSON.stringify(value);
 }
 
@@ -240,7 +242,7 @@ function connectionLabel(provider: ModelProvider, method: ModelMethod, value: Mo
     return value.workspaceId;
   if (value.type === 'oauth') return value.email ?? 'ChatGPT account';
   if (value.type === 'endpoint') return new URL(value.url).host;
-  if (value.type === 'n8n-gateway') return modelProviderNames['n8n-gateway'];
+  if (value.type === 'n8n-gateway') return value.accountName || modelProviderNames['n8n-gateway'];
   if (value.type === 'bedrock') return value.region;
   if (value.type === 'azure') return value.deployment;
   if (value.type === 'cloudflare') return value.gatewayId ?? value.accountId;
@@ -302,16 +304,24 @@ function attention(row: Pick<ModelRecord, 'provider' | 'method' | 'managed' | 's
       ? `Load the models for ${name} in ${appPages['/settings/models']}.`
       : row.managed
         ? `Refresh ${name} in ${appPages['/settings/models']}.`
-        : row.method === 'api_key'
-          ? `Remove ${name} and add it again in ${appPages['/settings/models']}.`
-          : `Reconnect ${name} in ${appPages['/settings/models']}.`,
+        : row.provider === 'n8n-gateway' || row.method !== 'api_key'
+          ? `Reconnect ${name} in ${appPages['/settings/models']}.`
+          : `Remove ${name} and add it again in ${appPages['/settings/models']}.`,
   );
 }
 
 const credentialTag = (value: ModelCredential | undefined) =>
   value &&
   createHash('sha256')
-    .update(JSON.stringify(value.type === 'oauth' ? [value.accountId, value.clientId] : value))
+    .update(
+      JSON.stringify(
+        value.type === 'oauth'
+          ? [value.accountId, value.clientId]
+          : value.type === 'n8n-gateway'
+            ? [value.type, value.connectionId]
+            : value,
+      ),
+    )
     .digest('hex');
 const failureWindow = (failures: number) =>
   Math.min(120_000 * 3 ** Math.max(0, failures - 1), 6 * 3_600_000);
@@ -342,6 +352,10 @@ export function createModelService(options: {
   });
   let analytics: CaptureAnalytics | undefined;
   let gatewayAccess: ((connectionId: string) => Promise<GatewayAccess>) | undefined;
+  let gatewayReady!: () => void;
+  const gatewayAvailable = new Promise<void>((resolve) => {
+    gatewayReady = resolve;
+  });
   let requestBudget: ModelAccess['reserve'];
   const reserve: NonNullable<ModelAccess['reserve']> = async (maximumUsd) => {
     if (!requestBudget) throw new Error('The model request budget is not configured.');
@@ -437,18 +451,26 @@ export function createModelService(options: {
     )
       throw new ConnectionError('This sign-in request has expired. Start a new connection.');
   }
-  async function gatewayEndpoint(
-    connectionId: string,
-  ): Promise<Extract<ModelCredential, { type: 'endpoint' }>> {
+  async function gatewayEndpoint(connectionId: string): Promise<{
+    endpoint: Extract<ModelCredential, { type: 'endpoint' }>;
+    accountName: string;
+  }> {
+    if (!gatewayAccess && !closed) await gatewayAvailable;
     if (!gatewayAccess) throw new ConnectionError('The n8n Gateway is unavailable.');
     const access = await gatewayAccess(connectionId);
-    return { type: 'endpoint', url: access.gatewayUrl, key: access.token };
+    return {
+      endpoint: {
+        type: 'endpoint',
+        url: access.gatewayUrl,
+        key: access.token,
+        ...(access.local ? { local: true } : {}),
+      },
+      accountName: access.accountName,
+    };
   }
   async function requestCredential(value: ModelCredential | undefined) {
     if (value?.type !== 'n8n-gateway') return value;
-    const endpoint = await gatewayEndpoint(value.connectionId);
-    remember(endpoint);
-    return { type: 'api_key' as const, key: endpoint.key ?? '' };
+    return (await gatewayEndpoint(value.connectionId)).endpoint;
   }
   function remember(value: ModelCredential) {
     const values = (
@@ -868,21 +890,24 @@ export function createModelService(options: {
     rejected?: () => Promise<void>,
   ) {
     if (value) remember(value);
+    let listed = value;
     try {
-      const listed =
-        value?.type === 'n8n-gateway' ? await gatewayEndpoint(value.connectionId) : value;
-      if (listed) remember(listed);
+      if (value?.type === 'n8n-gateway') {
+        const resolved = await gatewayEndpoint(value.connectionId);
+        value.accountName = resolved.accountName;
+        listed = resolved.endpoint;
+      }
       return await backend.catalog(provider, method, listed);
     } catch (error) {
       if (error instanceof ModelAuthError && error.requiresReconnect) await rejected?.();
       let keyPattern: RegExp | undefined;
       let variants: string[] = [];
-      if (value?.type === 'endpoint' && value.key) {
+      if (listed?.type === 'endpoint' && listed.key) {
         variants = [
           ...new Set([
-            value.key,
-            encodeURIComponent(value.key),
-            JSON.stringify(value.key).slice(1, -1),
+            listed.key,
+            encodeURIComponent(listed.key),
+            JSON.stringify(listed.key).slice(1, -1),
           ]),
         ].sort((left, right) => right.length - left.length);
         keyPattern = new RegExp(
@@ -892,7 +917,7 @@ export function createModelService(options: {
       }
       const text = createTextRedactor([
         ...secrets,
-        value?.type === 'endpoint' ? value.url : '',
+        listed?.type === 'endpoint' ? listed.url : '',
         ...variants,
       ]);
       const redact = (message: string) => {
@@ -1024,11 +1049,13 @@ export function createModelService(options: {
     signal?.throwIfAborted();
     const snapshot = (await store.read()).connections.find((item) => item.id === id);
     if (!snapshot) throw new ConnectionError('This model connection is unavailable.');
-    if (!snapshot.managed && snapshot.status === 'reconnect') throw attention(snapshot);
+    if (!snapshot.managed && snapshot.status === 'reconnect' && snapshot.provider !== 'n8n-gateway')
+      throw attention(snapshot);
     const value = credential(snapshot);
     if (!value) throw new ConnectionError('This model connection is unavailable.');
     const previous = JSON.stringify(snapshot);
-    const definitions = await catalog(snapshot.provider, snapshot.method, value, () =>
+    const next = structuredClone(value);
+    const definitions = await catalog(snapshot.provider, snapshot.method, next, () =>
       needsReconnect(id, snapshot),
     );
     if (!definitions.length && !modelProviderInfo[snapshot.provider].speechOnly)
@@ -1040,7 +1067,8 @@ export function createModelService(options: {
       signal?.throwIfAborted();
       row.models = definitions;
       row.status = 'connected';
-      row.label = connectionLabel(row.provider, row.method, value);
+      if (!row.managed) row.credential = next;
+      row.label = connectionLabel(row.provider, row.method, next);
       selectDefault(state, row);
     }, signal);
     await reload();
@@ -1048,7 +1076,7 @@ export function createModelService(options: {
   async function refreshCatalog(id: string) {
     const row = rows.find((row) => row.id === id);
     if (!row) throw new ConnectionError('This model connection is unavailable.');
-    if (!row.managed) await read(id);
+    if (!row.managed && row.provider !== 'n8n-gateway') await read(id);
     await updateCatalog(id);
   }
   function signInStatus(state: string) {
@@ -1558,18 +1586,21 @@ export function createModelService(options: {
         return save(provider, 'api_key', value, await catalog(provider, 'api_key', value));
       });
     },
-    async addGateway(connectionId: string) {
+    async addGateway(connectionId: string, existingId?: string) {
       const value: ModelCredential = { type: 'n8n-gateway', connectionId };
       return tracked('n8n-gateway', 'api_key', async () => {
         await checkStorage();
         const definitions = await catalog('n8n-gateway', 'api_key', value);
         if (!definitions.length)
           throw new ConnectionError('The n8n Gateway has no models Nod can use.');
-        return save('n8n-gateway', 'api_key', value, definitions);
+        return save('n8n-gateway', 'api_key', value, definitions, existingId, {
+          replace: Boolean(existingId),
+        });
       });
     },
     setGatewayAccess(access: (connectionId: string) => Promise<GatewayAccess>) {
       gatewayAccess = access;
+      gatewayReady();
     },
     async addEndpoint(
       address: string,
@@ -1805,8 +1836,11 @@ export function createModelService(options: {
           return service.view();
         });
         routes.post('/api/models/gateway', async (request) => {
-          const input = z.object({ connectionId: z.uuid() }).strict().parse(request.body);
-          await service.addGateway(input.connectionId);
+          const input = z
+            .object({ connectionId: z.uuid(), id: z.uuid().optional() })
+            .strict()
+            .parse(request.body);
+          await service.addGateway(input.connectionId, input.id);
           return service.view();
         });
         routes.put('/api/models/selection', async (request) => {
@@ -1901,6 +1935,7 @@ export function createModelService(options: {
     },
     async close() {
       closed = true;
+      gatewayReady();
       for (const controller of pendingControllers) controller.abort();
       await starting;
       await Promise.all([...attempts.keys()].map((state) => cancel(state, 'shutdown')));

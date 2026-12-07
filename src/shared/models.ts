@@ -49,10 +49,7 @@ export const modelProviders = [
   'n8n-gateway',
 ] as const;
 export type ModelProvider =
-  | (typeof apiKeyConnectionProviders)[number]
-  | 'bifrost'
-  | 'compatible'
-  | 'n8n-gateway';
+  (typeof apiKeyConnectionProviders)[number] | 'bifrost' | 'compatible' | 'n8n-gateway';
 export const usesServerAddress = (provider: ModelProvider) =>
   provider === 'compatible' || provider === 'bifrost';
 export type ModelMethod = 'api_key' | 'subscription' | 'oauth';
@@ -352,7 +349,7 @@ export const modelProviderNames = {
 } as const satisfies Record<ModelProvider, string>;
 
 export const modelProviderInfo: Record<
-  ModelProvider,
+  Exclude<ModelProvider, 'n8n-gateway'>,
   {
     keyUrl: string;
     env: string;
@@ -360,7 +357,17 @@ export const modelProviderInfo: Record<
     catalog: 'account' | 'bundled';
     speechOnly?: boolean;
   }
-> = {
+> &
+  Record<
+    'n8n-gateway',
+    {
+      keyUrl: string;
+      env?: undefined;
+      common?: boolean;
+      catalog: 'account' | 'bundled';
+      speechOnly?: boolean;
+    }
+  > = {
   openai: {
     keyUrl: 'platform.openai.com/api-keys',
     env: 'OPENAI_API_KEY',
@@ -504,7 +511,6 @@ export const modelProviderInfo: Record<
   compatible: { keyUrl: '', env: 'OPENAI_COMPATIBLE_API_KEY', catalog: 'account' },
   'n8n-gateway': {
     keyUrl: '',
-    env: 'N8N_GATEWAY_CONNECTION_ID',
     catalog: 'account',
     common: true,
   },

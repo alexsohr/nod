@@ -15048,11 +15048,11 @@ test('a model stream that stalls after its first event outlasts the first-event 
   assert.match(reply.errorMessage!, /stopped responding for 600 seconds, so the request timed out/);
 });
 
-test('n8n Gateway catalog builds priced models on the gateway paths', async (t) => {
+test('n8n Gateway catalog builds priced models on the gateway paths and rejects loopback without local access', async (t) => {
   const { createServer } = await import('node:http');
-  const seen: string[] = [];
+  const seen: Array<{ url: string; auth: string | undefined }> = [];
   const server = createServer((request, response) => {
-    seen.push(`${request.method} ${request.url}`);
+    seen.push({ url: `${request.method} ${request.url}`, auth: request.headers.authorization });
     response.writeHead(200, { 'content-type': 'application/json' });
     response.end(
       JSON.stringify({
@@ -15063,6 +15063,27 @@ test('n8n Gateway catalog builds priced models on the gateway paths', async (t) 
             api: 'anthropic-messages',
             path: '/v1/gateway/anthropic',
             cost: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
+          },
+          {
+            id: 'claude-haiku-5-5',
+            provider: 'anthropic',
+            api: 'anthropic-messages',
+            path: '/v1/gateway/anthropic',
+            cost: {
+              input: 0.1,
+              output: 0.5,
+              cacheRead: 0.1,
+              cacheWrite: 0.1,
+              contextTiers: [
+                {
+                  aboveInputTokens: 100_000,
+                  input: 0.5,
+                  output: 2.5,
+                  cacheRead: 0.5,
+                  cacheWrite: 0.5,
+                },
+              ],
+            },
           },
           {
             id: 'qwen3.7-plus',
@@ -15081,27 +15102,55 @@ test('n8n Gateway catalog builds priced models on the gateway paths', async (t) 
   const address = server.address() as import('node:net').AddressInfo;
   const root = `http://127.0.0.1:${address.port}`;
 
+  await assert.rejects(
+    createPiModelBackend().catalog('n8n-gateway', 'api_key', {
+      type: 'endpoint',
+      url: root,
+      key: 'synthetic-gateway-token',
+    }),
+    (error: unknown) => {
+      assert.ok(error instanceof Error);
+      assert.doesNotMatch(error.message, /synthetic-gateway-token/);
+      return true;
+    },
+  );
+  assert.equal(seen.length, 0);
+
   const models = await createPiModelBackend().catalog('n8n-gateway', 'api_key', {
     type: 'endpoint',
     url: root,
     key: 'synthetic-gateway-token',
+    local: true,
   });
 
-  assert.deepEqual(seen, ['GET /v1/gateway/models']);
+  assert.deepEqual(seen, [
+    { url: 'GET /v1/gateway/models', auth: 'Bearer synthetic-gateway-token' },
+  ]);
   assert.deepEqual(
     models.map((model) => model.choice.id),
-    ['claude-sonnet-4-6', 'qwen3.7-plus'],
+    ['claude-sonnet-4-6', 'claude-haiku-5-5', 'qwen3.7-plus'],
   );
-  const [claude, qwen] = models;
+  const [claude, haiku, qwen] = models;
   assert.equal(claude!.spec.provider, 'n8n-gateway');
   assert.equal(claude!.spec.api, 'anthropic-messages');
   assert.equal(claude!.spec.baseUrl, `${root}/v1/gateway/anthropic`);
   assert.deepEqual(claude!.spec.cost, { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 });
+  assert.deepEqual(haiku!.spec.cost, {
+    input: 0.1,
+    output: 0.5,
+    cacheRead: 0.1,
+    cacheWrite: 0.1,
+    tiers: [
+      { inputTokensAbove: 100_000, input: 0.5, output: 2.5, cacheRead: 0.5, cacheWrite: 0.5 },
+    ],
+  });
   assert.equal(qwen!.spec.api, 'openai-completions');
   assert.equal(qwen!.spec.baseUrl, `${root}/v1/gateway/alibaba/compatible-mode/v1`);
+  assert.equal(qwen!.choice.images, true);
+  assert.ok(qwen!.choice.contextWindow > 128_000);
 });
 
-test('n8n Gateway runs Google models through the Google adapter', async (t) => {
+test('n8n Gateway runs Google models through the Google adapter and blocks loopback without local access', async (t) => {
   const { createServer } = await import('node:http');
   const seen: Array<{ url: string; key: string | undefined }> = [];
   const server = createServer((request, response) => {
@@ -15144,14 +15193,34 @@ test('n8n Gateway runs Google models through the Google adapter', async (t) => {
     type: 'endpoint',
     url: root,
     key: 'synthetic-gateway-token',
+    local: true,
   });
+
+  const blocked = await createPiModelRuntime({
+    provider: 'n8n-gateway',
+    method: 'api_key',
+    effort: 'off',
+    definition: definition!,
+    read: async () => ({ type: 'endpoint', url: root, key: 'synthetic-gateway-token' }),
+  });
+  const blockedResult = await blocked.runtime.completeSimple(blocked.model, {
+    messages: [{ role: 'user', content: 'Synthetic question.', timestamp: 1 }],
+  });
+  assert.equal(blockedResult.stopReason, 'error');
+  assert.doesNotMatch(blockedResult.errorMessage ?? '', /synthetic-gateway-token/);
+  assert.equal(seen.length, 0);
 
   const { runtime, model } = await createPiModelRuntime({
     provider: 'n8n-gateway',
     method: 'api_key',
     effort: 'off',
     definition: definition!,
-    read: async () => ({ type: 'api_key', key: 'synthetic-gateway-token' }),
+    read: async () => ({
+      type: 'endpoint',
+      url: root,
+      key: 'synthetic-gateway-token',
+      local: true,
+    }),
   });
   const result = await runtime.completeSimple(model, {
     messages: [{ role: 'user', content: 'Synthetic question.', timestamp: 1 }],

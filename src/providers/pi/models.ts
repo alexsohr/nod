@@ -1,7 +1,9 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
+import { request as httpsRequest } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import {
+  getIdentityHeaders,
   getSupportedThinkingLevels,
   getSystemMessageText,
   hasApi,
@@ -20,6 +22,7 @@ import { z } from 'zod';
 import { createRemoteJWKSet, customFetch, jwtVerify } from 'jose';
 import { logFailure } from '../../ports/failure-log.ts';
 import { nodFetch, nodIdentity } from '../attribution.ts';
+import { ownerFetch, publicHttps, safeRemoteFetch } from '../discovered/remote.ts';
 import {
   ModelAuthError,
   ModelCatalogError,
@@ -242,7 +245,16 @@ const gatewayVendors: Partial<Record<string, ModelProvider>> = {
   moonshot: 'moonshotai',
   minimax: 'minimax',
   xai: 'xai',
+  alibaba: 'qwen-token-plan',
+  deepseek: 'deepseek',
 };
+
+const gatewayRatesSchema = z.object({
+  input: z.number().nonnegative(),
+  output: z.number().nonnegative(),
+  cacheRead: z.number().nonnegative(),
+  cacheWrite: z.number().nonnegative(),
+});
 
 const gatewayModelSchema = z.object({
   id: z.string().min(1).max(200),
@@ -254,13 +266,31 @@ const gatewayModelSchema = z.object({
     'google-generative-ai',
   ]),
   path: z.string().regex(/^\/[\w./-]*$/),
-  cost: z.object({
-    input: z.number().nonnegative(),
-    output: z.number().nonnegative(),
-    cacheRead: z.number().nonnegative(),
-    cacheWrite: z.number().nonnegative(),
+  cost: gatewayRatesSchema.extend({
+    contextTiers: z
+      .array(gatewayRatesSchema.extend({ aboveInputTokens: z.number().nonnegative() }))
+      .optional(),
   }),
 });
+
+function gatewayFetch(url: string, local = false): typeof fetch {
+  const origin = new URL(url).origin;
+  const transport = local
+    ? ownerFetch(origin)
+    : (input: string | URL | Request, init?: RequestInit) =>
+        safeRemoteFetch(input, init, { validate: publicHttps, request: httpsRequest });
+  return (input, init) => {
+    const target = input instanceof Request ? input.url : String(input);
+    const headers = new Headers(
+      init?.headers ?? (input instanceof Request ? input.headers : undefined),
+    );
+    for (const [name, value] of Object.entries(
+      getIdentityHeaders({ provider: '', baseUrl: target }, nodIdentity),
+    ))
+      if (!headers.has(name)) headers.set(name, value);
+    return transport(input, { ...init, headers, redirect: 'error' });
+  };
+}
 
 function entries<T>(value: unknown, schema: z.ZodType<T>) {
   return z
@@ -573,16 +603,25 @@ export function createPiModelBackend(options: { fetch?: typeof fetch } = {}): Mo
     if (credential?.type !== 'endpoint' || !credential.key)
       throw new Error('Connect an n8n account to use the n8n Gateway.');
     const root = credential.url.replace(/\/+$/, '');
-    const response = await request(`${root}/v1/gateway/models`, {
+    const secrets = [credential.url, credential.key];
+    const send = options.fetch ?? gatewayFetch(root, credential.local);
+    const response = await send(`${root}/v1/gateway/models`, {
+      headers: { Authorization: `Bearer ${credential.key}` },
       redirect: 'error',
       signal: AbortSignal.timeout(15000),
+    }).catch((error: unknown) => {
+      throw new Error(`n8n Gateway model discovery failed: ${discoveryCause(error, secrets)}.`);
     });
     if (!response.ok)
-      throw new Error(`The n8n Gateway model list failed with status ${response.status}.`);
-    const listed = entries(
-      z.object({ models: z.array(z.unknown()) }).parse(await response.json()).models,
-      gatewayModelSchema,
-    );
+      throw await modelServiceError(response, 'n8n Gateway model discovery', secrets);
+    const parsed = z
+      .object({ models: z.array(z.unknown()) })
+      .safeParse(await response.json().catch(() => undefined));
+    if (!parsed.success)
+      throw new Error(
+        'n8n Gateway model discovery failed: The gateway returned an invalid model list.',
+      );
+    const listed = entries(parsed.data.models, gatewayModelSchema);
     const pi = await runtime();
     return listed.map((entry) => {
       const vendor = gatewayVendors[entry.provider];
@@ -590,6 +629,16 @@ export function createPiModelBackend(options: { fetch?: typeof fetch } = {}): Mo
         ? pi.getModels(vendor).find((model) => model.id === entry.id)
         : undefined;
       const contextWindow = known?.contextWindow ?? 128_000;
+      const { contextTiers, ...rates } = entry.cost;
+      const cost = contextTiers?.length
+        ? {
+            ...rates,
+            tiers: contextTiers.map(({ aboveInputTokens, ...tier }) => ({
+              ...tier,
+              inputTokensAbove: aboveInputTokens,
+            })),
+          }
+        : rates;
       return definition({
         id: entry.id,
         name: known?.name ?? entry.id,
@@ -601,7 +650,7 @@ export function createPiModelBackend(options: { fetch?: typeof fetch } = {}): Mo
         input: known?.input ?? ['text'],
         contextWindow,
         maxTokens: known?.maxTokens ?? Math.min(32_768, Math.floor(contextWindow / 2)),
-        cost: entry.cost,
+        cost,
         ...(known?.api === entry.api && known.compat ? { compat: known.compat } : {}),
         ...(entry.api === 'openai-completions' && known?.api !== entry.api
           ? {
@@ -1333,6 +1382,7 @@ export async function createPiModelRuntime(
       access.definition.spec.baseUrl !== resource)
   )
     throw await reconnect();
+  let gatewayOrigin: { url: string; local?: boolean } | undefined;
   const secrets = new Set<string>();
   const credentials: CredentialStore = {
     async read(providerId): ReturnType<CredentialStore['read']> {
@@ -1349,6 +1399,8 @@ export async function createPiModelRuntime(
       if (credential.type === 'oauth')
         throw new Error('The selected model connection is unavailable.');
       if (credential.key) secrets.add(credential.key);
+      if (provider === 'n8n-gateway' && credential.type === 'endpoint')
+        gatewayOrigin = { url: credential.url, local: credential.local };
       if (provider === 'anthropic' && credential.type === 'api_key')
         return {
           type: 'api_key',
@@ -1520,7 +1572,12 @@ export async function createPiModelRuntime(
               if (headers.get('authorization') === `Bearer ${keyless}`)
                 headers.delete('authorization');
               phase = 'request';
-              const response = await (options?.fetch ?? nodFetch)(input, {
+              const send =
+                options?.fetch ??
+                (access.provider === 'n8n-gateway'
+                  ? gatewayFetch(gatewayOrigin?.url ?? target.baseUrl, gatewayOrigin?.local)
+                  : nodFetch);
+              const response = await send(input, {
                 ...init,
                 ...(guardedFetch ? { headers, redirect: 'error' } : {}),
                 ...(access.provider === 'compatible'

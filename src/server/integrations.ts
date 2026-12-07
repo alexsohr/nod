@@ -1802,7 +1802,12 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
             accountName,
             accountEmail,
           }));
-        const discovered = await options.discovered?.search(query, connectionId, signal);
+        const discovered = await options.discovered?.search(
+          query,
+          connectionId,
+          signal,
+          work === 'background',
+        );
         if (!searched && !discovered?.accounts.length && (failed || !options.discovered))
           throw failed ?? new Error('No app tool catalog is available.');
         if (discovered?.accounts.length) {

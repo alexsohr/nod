@@ -1,6 +1,6 @@
 ---
 name: n8n
-description: Use only when the user names n8n, or continues work on an n8n workflow or Agent already in this conversation, and wants something in their connected n8n, such as building, changing, testing, debugging, publishing or explaining it. Otherwise use Nod's own tasks and schedules, even when n8n is connected.
+description: Use when the user names n8n or continues work on an n8n workflow or Agent, or when n8n Gateway tools are available and the user asks to generate images or videos, convert or parse PDFs, or scrape pages through Gateway credits. For recurring checks or reminders, use Nod's own tasks and schedules unless the user asks for n8n.
 ---
 
 # n8n

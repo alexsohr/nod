@@ -16427,3 +16427,199 @@ test(
     assert.equal((await f.service.activitySources()).length, 0);
   },
 );
+
+test(
+  'n8n Gateway blocks private gatewayUrl on remote n8n accounts, hides background search and hidden tools, and serves usage states',
+  { skip: !process.env.TEST_DATABASE_URL },
+  async (t) => {
+    const database = await hostedDatabase();
+    const app = Fastify();
+    t.after(async () => {
+      await app.close();
+      await database.close();
+    });
+    const owner = 'fixture-gateway-owner';
+    const instanceEndpoint = 'https://instance.example.test/mcp-server/http';
+    const tokenEndpoint = 'https://instance.example.test/mcp-server/gateway-token';
+    const gatewayRoot = 'https://gateway.example.test';
+    const gatewayMcp = `${gatewayRoot}/v1/gateway/mcp`;
+    const gatewayUsageUrl = `${gatewayRoot}/v1/gateway/external-client/usage`;
+    const instanceToken = 'synthetic-n8n-instance-token';
+    const gatewayJwt = 'synthetic-gateway-jwt';
+    let tokenReply: () => Response = () =>
+      Response.json({
+        available: true,
+        gatewayUrl: 'http://127.0.0.1:9222',
+        token: gatewayJwt,
+        expiresAt: new Date(Date.now() + 600_000).toISOString(),
+      });
+    const localHits: string[] = [];
+    const remoteHits: string[] = [];
+    const request: typeof safeRemoteFetch = async (input, init) => {
+      const req = new Request(input, init);
+      remoteHits.push(`${req.method} ${req.url}`);
+      if (req.url === tokenEndpoint) {
+        assert.equal(req.headers.get('authorization'), `Bearer ${instanceToken}`);
+        return tokenReply();
+      }
+      if (req.url === gatewayUsageUrl) {
+        assert.equal(req.headers.get('authorization'), `Bearer ${gatewayJwt}`);
+        return Response.json({
+          balanceUsd: 12.5,
+          dailyLimitUsd: 5,
+          spentTodayUsd: 1.25,
+          remainingTodayUsd: 3.75,
+          resetsAt: '2026-12-08T00:00:00.000Z',
+        });
+      }
+      if (req.url === instanceEndpoint || req.url === gatewayMcp) {
+        if (req.method === 'GET') return new Response(null, { status: 405 });
+        if (req.method === 'DELETE') return new Response(null, { status: 200 });
+        const message = JSON.parse(await req.text());
+        if (message.id === undefined) return new Response(null, { status: 202 });
+        const isGateway = req.url === gatewayMcp;
+        assert.equal(
+          req.headers.get('authorization'),
+          `Bearer ${isGateway ? gatewayJwt : instanceToken}`,
+        );
+        return Response.json({
+          jsonrpc: '2.0',
+          id: message.id,
+          result:
+            message.method === 'initialize'
+              ? {
+                  protocolVersion: message.params.protocolVersion,
+                  capabilities: { tools: {} },
+                  serverInfo: { name: isGateway ? 'n8n-gateway' : 'n8n', version: '1' },
+                }
+              : message.method === 'tools/list'
+                ? {
+                    tools: isGateway
+                      ? [
+                          {
+                            name: 'gemini_generate_image',
+                            description: 'Generate an image',
+                            inputSchema: {
+                              type: 'object',
+                              properties: { prompt: { type: 'string' } },
+                            },
+                          },
+                        ]
+                      : [
+                          {
+                            name: 'search_workflows',
+                            description: 'Search workflows',
+                            inputSchema: { type: 'object', properties: {} },
+                          },
+                          {
+                            name: 'list_n8n_gateway_services',
+                            description: 'Internal gateway list',
+                            inputSchema: { type: 'object', properties: {} },
+                          },
+                        ],
+                  }
+                : { content: [{ type: 'text', text: 'ok' }] },
+        });
+      }
+      throw new Error(`Unexpected request: ${req.url}`);
+    };
+    const validatePublic = async (value: string) => {
+      const parsed = new URL(value);
+      if (parsed.protocol !== 'https:' || parsed.hostname === '127.0.0.1')
+        throw new Error('Private address blocked.');
+      return parsed.href;
+    };
+    const discovered = await createDiscoveredConnections(database.pool, {
+      ownerId: owner,
+      baseUrl: 'http://localhost:4310',
+      grantVault: await createAppGrantVault(database.pool, {
+        ownerId: owner,
+        keyStore: installationKeyStore,
+      }),
+      transport: createDiscoveredTransport(request, validatePublic),
+      oauth: {} as Parameters<typeof createDiscoveredConnections>[1]['oauth'],
+      local: (origin) => ({
+        transport: createDiscoveredTransport(
+          async (input) => {
+            localHits.push(String(input));
+            return new Response('{}', { status: 200 });
+          },
+          async (endpoint) => {
+            assert.equal(new URL(endpoint).origin, origin);
+            return endpoint;
+          },
+        ),
+        oauth: {} as Parameters<typeof createDiscoveredConnections>[1]['oauth'],
+      }),
+    });
+    discovered.registerRoutes(app);
+
+    const proposed = await discovered.authorize('n8n');
+    assert.ok(proposed.url);
+    const proposalId = new URL(proposed.url, 'http://localhost').searchParams.get('connect')!;
+    const connectedInstance = await app.inject({
+      method: 'POST',
+      url: `/api/apps/discovery/${proposalId}/instance`,
+      payload: { instanceUrl: 'https://instance.example.test', token: instanceToken },
+    });
+    assert.equal(connectedInstance.statusCode, 200, connectedInstance.body);
+    const [connected] = await discovered.list();
+    assert.ok(connected?.connectionId);
+    const connectionId = connected.connectionId!;
+    const instancePathId = connected.accessPaths![0]!.id;
+
+    await assert.rejects(discovered.gatewayAccess(connectionId), /not allowed/);
+    const blockedUsage = await app.inject({
+      url: `/api/apps/n8n/${connectionId}/gateway-usage`,
+    });
+    assert.equal(blockedUsage.statusCode, 502);
+    assert.equal(localHits.length, 0);
+
+    for (const [status, body, expected] of [
+      [404, { message: 'Not Found' }, { available: false }],
+      [200, { available: false }, { available: false }],
+      [403, { message: 'Scope missing' }, { available: false, reason: 'permission' }],
+    ] as const) {
+      tokenReply = () => Response.json(body, { status });
+      const res = await app.inject({ url: `/api/apps/n8n/${connectionId}/gateway-usage` });
+      assert.equal(res.statusCode, 200);
+      assert.deepEqual(res.json(), expected);
+    }
+
+    tokenReply = () =>
+      Response.json({
+        available: true,
+        gatewayUrl: gatewayRoot,
+        token: gatewayJwt,
+        expiresAt: new Date(Date.now() + 600_000).toISOString(),
+      });
+    const readyUsage = await app.inject({ url: `/api/apps/n8n/${connectionId}/gateway-usage` });
+    assert.equal(readyUsage.statusCode, 200);
+    assert.equal(readyUsage.json().available, true);
+    assert.equal(readyUsage.json().balanceUsd, 12.5);
+
+    const servers = await discovered.servers();
+    assert.deepEqual(
+      servers.map((server) => server.service),
+      ['n8n', 'n8n-gateway'],
+    );
+    assert.ok(!servers[0]!.tools.some((tool) => tool.name === 'list_n8n_gateway_services'));
+    await assert.rejects(
+      discovered.validate('CONNECTED_MCP_CALL', {
+        connectionId,
+        pathId: instancePathId,
+        tool: 'list_n8n_gateway_services',
+        input: {},
+      }),
+      /unavailable/,
+    );
+
+    remoteHits.length = 0;
+    const bgSearch = await discovered.search('image', connectionId, undefined, true);
+    assert.equal(bgSearch.accounts[0]!.paths.length, 1);
+    assert.ok(!remoteHits.some((hit) => hit.includes('/v1/gateway/mcp')));
+
+    const fgSearch = await discovered.search('image', connectionId, undefined, false);
+    assert.equal(fgSearch.accounts[0]!.paths.length, 2);
+  },
+);

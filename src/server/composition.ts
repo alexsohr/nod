@@ -303,6 +303,9 @@ export function modelEnvironment(
     throw new Error(
       'BIFROST_BASE_URL must be a plain http or https address, such as http://localhost:8080.',
     );
+  const gatewayConnection = env.N8N_GATEWAY_CONNECTION_ID?.trim();
+  if (gatewayConnection && !z.uuid().safeParse(gatewayConnection).success)
+    throw new Error('N8N_GATEWAY_CONNECTION_ID must be a connected n8n account UUID.');
   return {
     provider,
     model: env.LLM_MODEL || undefined,
@@ -348,6 +351,9 @@ export function modelEnvironment(
           url: bifrost,
           ...(env.BIFROST_API_KEY && { key: env.BIFROST_API_KEY }),
         },
+      }),
+      ...(gatewayConnection && {
+        'n8n-gateway': { type: 'n8n-gateway', connectionId: gatewayConnection },
       }),
     },
   };
@@ -798,6 +804,63 @@ async function initializeApplication(
   await mkdir(dataRoot, { recursive: true, mode: 0o700 });
   options.starting?.('database');
   await initializeDatabase();
+  const { computer, workspace } = adapters;
+  const grantVault = await createAppGrantVault(pool, {
+    ownerId,
+    keyStore: adapters.keyStore,
+  });
+  const runConnectedCli: Parameters<typeof createDiscoveredConnections>[1]['runCli'] =
+    workspace.connectedCliAvailable
+      ? async (threadId, cli, args, environment, timeoutSeconds, signal) => {
+          const session = workspace.open({
+            threadId,
+            workspacePath: join(dataRoot, 'workspaces', threadId),
+            signal: signal ?? new AbortController().signal,
+          });
+          if (!session.runConnectedCli) throw new Error('Connected CLI commands are unavailable.');
+          return session.runConnectedCli(cli, args, environment, timeoutSeconds);
+        }
+      : undefined;
+  options.starting?.('apps');
+  const discovered = await createDiscoveredConnections(pool, {
+    analytics: captureAnalytics,
+    analyticsConsent,
+    ownerId,
+    baseUrl: publicOrigin,
+    grantVault,
+    transport: createDiscoveredTransport(),
+    oauth: createDiscoveredOAuth(),
+    local: (origin) => {
+      const check = ownerAddress(origin);
+      const signIn = ownerAddress(origin, publicHttps);
+      return {
+        transport: createDiscoveredTransport(ownerFetch(origin), async (endpoint) => {
+          const { url } = await check(endpoint);
+          if (url.hash || url.search) throw new Error('Use an address without a query.');
+          return url.href;
+        }),
+        oauth: createDiscoveredOAuth(
+          ownerFetch(origin, publicHttps),
+          async (link) => (await signIn(link)).url.href,
+        ),
+      };
+    },
+    runCli: runConnectedCli,
+    verifyCli: runConnectedCli
+      ? async (cli, args, environment, timeoutSeconds, signal) =>
+          runConnectedCli(
+            (await activeThread(pool, ownerId)).id,
+            cli,
+            args,
+            environment,
+            timeoutSeconds,
+            signal,
+          )
+      : undefined,
+    resumeConnection: resumeAfterConnection,
+    refresh,
+  });
+  adapters.models?.setGatewayAccess((connectionId) => discovered.gatewayAccess(connectionId));
   await adapters.initialize?.();
   options.starting?.('threads');
   await initializeThreads();
@@ -852,7 +915,6 @@ async function initializeApplication(
   });
   await ledger.initialize();
   adapters.models?.setRequestBudget?.(ledger.reserve);
-  const { computer, workspace } = adapters;
   const curator = ledger.curator(memoryCurator);
   const taskClassification = createTaskClassification({
     pool,
@@ -1320,62 +1382,6 @@ async function initializeApplication(
     },
     due: () => proactivity.due(),
   });
-  options.starting?.('apps');
-  const grantVault = await createAppGrantVault(pool, {
-    ownerId,
-    keyStore: adapters.keyStore,
-  });
-  const runConnectedCli: Parameters<typeof createDiscoveredConnections>[1]['runCli'] =
-    workspace.connectedCliAvailable
-      ? async (threadId, cli, args, environment, timeoutSeconds, signal) => {
-          const session = workspace.open({
-            threadId,
-            workspacePath: join(dataRoot, 'workspaces', threadId),
-            signal: signal ?? new AbortController().signal,
-          });
-          if (!session.runConnectedCli) throw new Error('Connected CLI commands are unavailable.');
-          return session.runConnectedCli(cli, args, environment, timeoutSeconds);
-        }
-      : undefined;
-  const discovered = await createDiscoveredConnections(pool, {
-    analytics: captureAnalytics,
-    analyticsConsent,
-    ownerId,
-    baseUrl: publicOrigin,
-    grantVault,
-    transport: createDiscoveredTransport(),
-    oauth: createDiscoveredOAuth(),
-    local: (origin) => {
-      const check = ownerAddress(origin);
-      const signIn = ownerAddress(origin, publicHttps);
-      return {
-        transport: createDiscoveredTransport(ownerFetch(origin), async (endpoint) => {
-          const { url } = await check(endpoint);
-          if (url.hash || url.search) throw new Error('Use an address without a query.');
-          return url.href;
-        }),
-        oauth: createDiscoveredOAuth(
-          ownerFetch(origin, publicHttps),
-          async (link) => (await signIn(link)).url.href,
-        ),
-      };
-    },
-    runCli: runConnectedCli,
-    verifyCli: runConnectedCli
-      ? async (cli, args, environment, timeoutSeconds, signal) =>
-          runConnectedCli(
-            (await activeThread(pool, ownerId)).id,
-            cli,
-            args,
-            environment,
-            timeoutSeconds,
-            signal,
-          )
-      : undefined,
-    resumeConnection: resumeAfterConnection,
-    refresh,
-  });
-  adapters.models?.setGatewayAccess((connectionId) => discovered.gatewayAccess(connectionId));
   let vault!: Awaited<ReturnType<typeof createVault>>;
   let vaultAccess!: Awaited<ReturnType<typeof createVaultAccess>>;
   let payments!: Awaited<ReturnType<typeof createPayments>>;

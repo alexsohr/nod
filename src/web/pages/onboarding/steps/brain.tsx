@@ -577,6 +577,15 @@ function GatewayForm({ c }: { c: Connect }) {
   const connectionId = chosen || accounts[0]?.connectionId;
   if (!apps.data && apps.loading)
     return <p className="ob-brain-note">Checking your n8n accounts…</p>;
+  if (!apps.data && apps.error)
+    return (
+      <div className="ob-brain-form">
+        <Problem>{apps.error}</Problem>
+        <Button type="button" variant="outline" onClick={() => void apps.refresh()}>
+          Try again
+        </Button>
+      </div>
+    );
   return (
     <form
       className="ob-brain-form"
@@ -776,7 +785,7 @@ function Connected({ c, onReconnect }: { c: Connect; onReconnect: () => void }) 
         <Button variant="ghost" disabled={c.locked} onClick={onReconnect}>
           {usesServerAddress(source.provider)
             ? 'Change server'
-            : source.method === 'api_key'
+            : source.method === 'api_key' && source.provider !== 'n8n-gateway'
               ? 'Use another API key'
               : 'Use another account'}
         </Button>

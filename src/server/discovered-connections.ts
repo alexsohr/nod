@@ -93,6 +93,8 @@ const gatewayUsageSchema = z.object({
   resetsAt: z.string(),
 });
 export type GatewayUsage = z.infer<typeof gatewayUsageSchema>;
+export type GatewayUsageResponse =
+  ({ available: true } & GatewayUsage) | { available: false; reason?: 'permission' };
 const gatewayAccessSchema = z.discriminatedUnion('available', [
   z.object({
     available: z.literal(true),
@@ -103,7 +105,13 @@ const gatewayAccessSchema = z.discriminatedUnion('available', [
   z.object({ available: z.literal(false) }),
 ]);
 
-export type GatewayAccess = { gatewayUrl: string; token: string; expiresAt: number };
+export type GatewayAccess = {
+  gatewayUrl: string;
+  token: string;
+  expiresAt: number;
+  accountName: string;
+  local?: boolean;
+};
 
 const oauthErrors = [
   'access_denied',
@@ -793,6 +801,7 @@ export async function createDiscoveredConnections(
       await options.grantVault.put(idToSave, secret, client);
       if (pending.oauth_state_hash) await options.grantVault.remove(pending.id, client);
     }, pool);
+    gatewayGrants.delete(idToSave);
     track(pending, 'connected');
     options.refresh?.();
     const continued = pending.turn_id
@@ -1217,6 +1226,27 @@ export async function createDiscoveredConnections(
       (path): path is Extract<AccessPath, { kind: 'mcp' }> => path.kind === 'mcp',
     );
   }
+  async function gatewayEndpoint(instance: Extract<AccessPath, { kind: 'mcp' }>, url: string) {
+    const validated = await options.transport.validateEndpoint(url).then(
+      (checked) => ({ endpoint: checked, local: false }),
+      async (cause: unknown) => {
+        if (!instance.local || !options.local) throw cause;
+        const parsed = URL.parse(url);
+        if (
+          !parsed ||
+          !['http:', 'https:'].includes(parsed.protocol) ||
+          parsed.username ||
+          parsed.password ||
+          parsed.hash ||
+          parsed.search
+        )
+          throw cause;
+        const checked = await options.local(parsed.origin).transport.validateEndpoint(parsed.href);
+        return { endpoint: checked, local: true };
+      },
+    );
+    return validated;
+  }
   async function mintGatewayAccess(
     row: AccountRow,
     instance: Extract<AccessPath, { kind: 'mcp' }>,
@@ -1232,11 +1262,20 @@ export async function createDiscoveredConnections(
         signal,
       )
       .catch((cause: unknown) => {
+        const status = Object(cause).status;
         const reason = redactSecretText(String(Object(cause).message ?? cause)).slice(0, 500);
-        if (Object(cause).status === 403)
-          throw error(
-            `n8n refused a Gateway credits token: ${reason}. Reconnect the n8n account in Apps and allow Gateway credits.`,
-            409,
+        if (status === 403)
+          throw Object.assign(
+            error(
+              `n8n refused a Gateway credits token: ${reason}. Reconnect the n8n account in Apps and allow Gateway credits.`,
+              409,
+            ),
+            { gatewayReason: 'permission' as const },
+          );
+        if (status === 404)
+          throw Object.assign(
+            error('Gateway credits are not available on this n8n instance.', 409),
+            { gatewayReason: 'unavailable' as const },
           );
         throw error(`The n8n Gateway credits token request failed: ${reason}`, 502);
       });
@@ -1244,11 +1283,22 @@ export async function createDiscoveredConnections(
     if (!parsed.success)
       throw error('n8n returned a Gateway credits token response Nod cannot read.', 502);
     if (!parsed.data.available)
-      throw error('Gateway credits are not available on this n8n instance.', 409);
+      throw Object.assign(error('Gateway credits are not available on this n8n instance.', 409), {
+        gatewayReason: 'unavailable' as const,
+      });
+    const root = new URL(parsed.data.gatewayUrl);
+    root.hash = '';
+    root.search = '';
+    const { endpoint, local } = await gatewayEndpoint(instance, root.href).catch((cause) => {
+      const reason = redactSecretText(String(Object(cause).message ?? cause)).slice(0, 500);
+      throw error(`The n8n Gateway address is not allowed: ${reason}`, 502);
+    });
     return {
-      gatewayUrl: parsed.data.gatewayUrl,
+      gatewayUrl: endpoint.replace(/\/+$/, ''),
       token: parsed.data.token,
       expiresAt: Date.parse(parsed.data.expiresAt),
+      accountName: row.account_name,
+      ...(local ? { local: true } : {}),
     };
   }
   async function gatewayAccessFor(row: AccountRow, signal?: AbortSignal) {
@@ -1257,7 +1307,8 @@ export async function createDiscoveredConnections(
     const cached = gatewayGrants.get(row.id);
     if (cached) {
       const access = await cached.catch(() => undefined);
-      if (access && access.expiresAt > Date.now() + 60_000) return access;
+      if (access && access.expiresAt > Date.now() + 60_000)
+        return { ...access, accountName: row.account_name };
     }
     const pending = mintGatewayAccess(row, instance, signal);
     gatewayGrants.set(row.id, pending);
@@ -1276,7 +1327,10 @@ export async function createDiscoveredConnections(
     if (!row) throw error('This n8n account is unavailable. Connect it again in Apps.', 404);
     return await gatewayAccessFor(row, signal);
   }
-  async function gatewayUsage(connectionId: string, signal?: AbortSignal): Promise<GatewayUsage> {
+  async function gatewayUsage(
+    connectionId: string,
+    signal?: AbortSignal,
+  ): Promise<GatewayUsageResponse> {
     const row = (
       await pool.query<AccountRow>(
         "SELECT * FROM discovered_connections WHERE owner_id=$1 AND id=$2 AND service='n8n' AND NOT reconnect_required",
@@ -1284,13 +1338,17 @@ export async function createDiscoveredConnections(
       )
     ).rows[0];
     if (!row) throw error('This n8n account is unavailable. Connect it again in Apps.', 404);
-    const access = await gatewayAccessFor(row, signal);
+    let access: GatewayAccess;
+    try {
+      access = await gatewayAccessFor(row, signal);
+    } catch (cause) {
+      const gatewayReason = Object(cause).gatewayReason;
+      if (gatewayReason === 'unavailable') return { available: false };
+      if (gatewayReason === 'permission') return { available: false, reason: 'permission' };
+      throw cause;
+    }
     const url = new URL('/v1/gateway/external-client/usage', access.gatewayUrl).href;
-    const local = await options.transport.validateEndpoint(url).then(
-      () => false,
-      () => Boolean(options.local),
-    );
-    const transport = local
+    const transport = access.local
       ? via({ id: gatewayPathId, kind: 'mcp', endpoint: url, auth: 'bearer', local: true })
           .transport
       : options.transport;
@@ -1303,18 +1361,14 @@ export async function createDiscoveredConnections(
     const parsed = gatewayUsageSchema.safeParse('body' in response ? response.body : undefined);
     if (!parsed.success)
       throw error('The n8n Gateway returned a Gateway credits balance Nod cannot read.', 502);
-    return parsed.data;
+    return { available: true, ...parsed.data };
   }
   async function gatewayPath(
     row: AccountRow,
     signal?: AbortSignal,
   ): Promise<Extract<AccessPath, { kind: 'mcp' }>> {
-    const { gatewayUrl } = await gatewayAccessFor(row, signal);
+    const { gatewayUrl, local } = await gatewayAccessFor(row, signal);
     const endpoint = new URL('/v1/gateway/mcp', gatewayUrl).href;
-    const local = await options.transport.validateEndpoint(endpoint).then(
-      () => false,
-      () => Boolean(options.local),
-    );
     return {
       id: gatewayPathId,
       kind: 'mcp',
@@ -1504,6 +1558,7 @@ export async function createDiscoveredConnections(
       await options.grantVault.remove(connectionId, client);
       return result.rows[0]!;
     }, pool);
+    gatewayGrants.delete(connectionId);
     for (const path of removed.paths)
       captureConnection(options.analytics, connection(path), 'disconnected');
     options.refresh?.();
@@ -1580,7 +1635,12 @@ export async function createDiscoveredConnections(
     );
     return { name: row.display_name ?? name, url: `/apps?connect=${id}` };
   }
-  async function search(query: string, connectionId?: string, signal?: AbortSignal) {
+  async function search(
+    query: string,
+    connectionId?: string,
+    signal?: AbortSignal,
+    background = false,
+  ) {
     signal?.throwIfAborted();
     const terms = query
       .toLowerCase()
@@ -1599,12 +1659,13 @@ export async function createDiscoveredConnections(
     ).rows;
     const accounts = await Promise.all(
       rows.map(async (row) => {
-        const gateway = instancePath(row)
-          ? await gatewayPath(row, signal).then(
-              (path) => [path],
-              () => [],
-            )
-          : [];
+        const gateway =
+          !background && instancePath(row)
+            ? await gatewayPath(row, signal).then(
+                (path) => [path],
+                () => [],
+              )
+            : [];
         const paths = await Promise.all(
           [...row.paths, ...gateway].map(async (path) => {
             if (path.kind !== 'mcp')
@@ -1697,7 +1758,7 @@ export async function createDiscoveredConnections(
                   ({ tools, instructions }): ConnectedMcpServer => ({
                     connectionId: row.id,
                     pathId: path.id,
-                    service: row.service,
+                    service: path.id === gatewayPathId ? 'n8n-gateway' : row.service,
                     name:
                       path.id === gatewayPathId
                         ? gatewayServerName
@@ -1760,6 +1821,8 @@ export async function createDiscoveredConnections(
     if (action !== 'CONNECTED_MCP_CALL' || path.kind !== 'mcp')
       throw error('Choose an MCP access path.');
     const tool = z.string().min(1).max(150).parse(args.tool);
+    if (row.service === 'n8n' && hiddenN8nTools.has(tool))
+      throw error('The selected MCP tool is unavailable in this connection’s tool list.', 409);
     const input = z.record(z.string(), z.unknown()).parse(args.input ?? {});
     return { row, call: { kind: 'mcp' as const, path, tool, input } };
   }

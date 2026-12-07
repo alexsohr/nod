@@ -93,7 +93,10 @@ import {
 } from './ui';
 
 const listsPrices = (provider: ModelProvider) =>
-  provider === 'openrouter' || provider === 'hostinger' || provider === 'bifrost';
+  provider === 'openrouter' ||
+  provider === 'hostinger' ||
+  provider === 'bifrost' ||
+  provider === 'n8n-gateway';
 
 const modelProviderLogos: Partial<Record<ModelProvider, string>> = {
   openai: 'models/openai',
@@ -268,7 +271,7 @@ function ModelConnectionAvatar({ connection }: { connection: ModelConnection }) 
     <span className="model-connection-avatar" aria-hidden="true">
       {usesServerAddress(connection.provider) ? (
         <Server size={18} />
-      ) : connection.method === 'api_key' ? (
+      ) : connection.method === 'api_key' && connection.provider !== 'n8n-gateway' ? (
         <KeyRound size={18} />
       ) : (
         <UserRound size={18} />
@@ -983,11 +986,15 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
                             onClick={() =>
                               startConnection(
                                 connection.provider,
-                                connection.method !== 'api_key' ? connection.id : undefined,
+                                connection.method !== 'api_key' ||
+                                  connection.provider === 'n8n-gateway'
+                                  ? connection.id
+                                  : undefined,
                               )
                             }
                           >
-                            {connection.method !== 'api_key'
+                            {connection.method !== 'api_key' ||
+                            connection.provider === 'n8n-gateway'
                               ? 'Reconnect'
                               : usesServerAddress(connection.provider)
                                 ? 'Add server'
@@ -1093,6 +1100,7 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
                   onConnect={async (connectionId) => {
                     const saved = await models.change('/api/models/gateway', 'POST', {
                       connectionId,
+                      ...(panel.connectionId ? { id: panel.connectionId } : {}),
                     });
                     if (saved) {
                       resetForm();
@@ -1860,6 +1868,20 @@ function GatewayForm({
   const [chosen, setChosen] = useState('');
   const connectionId = chosen || accounts[0]?.connectionId || '';
   if (apps.loading && !apps.data) return <Loading />;
+  if (apps.error && !apps.data)
+    return (
+      <div className="model-key-form">
+        <Notice>{apps.error}</Notice>
+        <div className="model-dialog-actions">
+          <Button type="button" variant="ghost" onClick={onCancel}>
+            Cancel
+          </Button>
+          <Button type="button" onClick={() => void apps.refresh()}>
+            Try again
+          </Button>
+        </div>
+      </div>
+    );
   if (!accounts.length)
     return (
       <div className="model-key-form">

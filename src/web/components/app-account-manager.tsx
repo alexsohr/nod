@@ -395,6 +395,11 @@ type GatewayUsage = {
   resetsAt: string;
 };
 
+type GatewayUsageResponse =
+  | ({ available: true } & GatewayUsage)
+  | ({ available?: undefined } & GatewayUsage)
+  | { available: false; reason?: 'permission' };
+
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 
 function gatewayUsageText(usage: GatewayUsage) {
@@ -409,12 +414,21 @@ function GatewayUsageLine({ connectionId }: { connectionId: string }) {
   const [state, setState] = useState<
     | { status: 'loading' }
     | { status: 'ready'; usage: GatewayUsage }
+    | { status: 'unavailable'; reason?: 'permission' }
     | { status: 'error'; message: string }
   >({ status: 'loading' });
   useEffect(() => {
     let active = true;
-    api<GatewayUsage>(`/api/apps/n8n/${encodeURIComponent(connectionId)}/gateway-usage`).then(
-      (usage) => active && setState({ status: 'ready', usage }),
+    api<GatewayUsageResponse>(
+      `/api/apps/n8n/${encodeURIComponent(connectionId)}/gateway-usage`,
+    ).then(
+      (usage) =>
+        active &&
+        setState(
+          usage.available === false
+            ? { status: 'unavailable', reason: usage.reason }
+            : { status: 'ready', usage },
+        ),
       (error: unknown) => active && setState({ status: 'error', message: errorMessage(error) }),
     );
     return () => {
@@ -423,6 +437,15 @@ function GatewayUsageLine({ connectionId }: { connectionId: string }) {
   }, [connectionId]);
   if (state.status === 'loading')
     return <span className="app-account-gateway">Checking Gateway credits…</span>;
+  if (state.status === 'unavailable')
+    return state.reason === 'permission' ? (
+      <span
+        className="app-account-gateway"
+        title="Reconnect this n8n account and allow Gateway credits, or ask your n8n admin to enable them in Settings, Instance-level MCP."
+      >
+        Gateway credits not enabled for this connection
+      </span>
+    ) : null;
   if (state.status === 'error')
     return (
       <span className="app-account-gateway" data-attention title={state.message}>

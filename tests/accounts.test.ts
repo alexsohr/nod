@@ -6366,6 +6366,82 @@ describe('model connections', { skip: !process.env.TEST_DATABASE_URL }, () => {
     assert.ok(!stored.includes('fixture-rotated-key'));
   });
 
+  test('n8n Gateway connections label each instance, wait for gateway access, reconnect in place, and avoid retaining minted tokens', async (t) => {
+    const f = await fixture(t);
+    const { createPiModelBackend } = await import('../src/providers/pi/models.ts');
+    const backend = createPiModelBackend({
+      fetch: async (input, init) => {
+        const headers = new Headers(init?.headers);
+        assert.match(headers.get('authorization') ?? '', /^Bearer synthetic-gw-jwt-/);
+        assert.equal(String(input), 'https://gateway.example.test/v1/gateway/models');
+        return Response.json({
+          models: [
+            {
+              id: 'claude-sonnet-5-5',
+              provider: 'anthropic',
+              api: 'anthropic-messages',
+              path: '/v1/gateway/anthropic',
+              cost: { input: 2, output: 10, cacheRead: 2, cacheWrite: 2 },
+            },
+          ],
+        });
+      },
+    });
+    const owner = await f.create('fixture-gateway-model-owner', backend);
+    const observedSecrets: string[] = [];
+    owner.onSecrets((values) => observedSecrets.push(...values));
+
+    const firstAccount = randomUUID();
+    const secondAccount = randomUUID();
+    let tokenSeq = 0;
+
+    const pendingAdd = owner.addGateway(firstAccount);
+    owner.setGatewayAccess(async (connectionId) => ({
+      gatewayUrl: 'https://gateway.example.test',
+      token: `synthetic-gw-jwt-${++tokenSeq}`,
+      expiresAt: Date.now() + 600_000,
+      accountName: connectionId === firstAccount ? 'alpha.app.n8n.cloud' : 'beta.app.n8n.cloud',
+    }));
+
+    const id = await pendingAdd;
+    const secondId = await owner.addGateway(secondAccount);
+    assert.notEqual(id, secondId);
+    assert.deepEqual(
+      owner.view().connections.map((item) => item.label),
+      ['alpha.app.n8n.cloud', 'beta.app.n8n.cloud'],
+    );
+    assert.equal(owner.view().selection?.modelId, 'claude-sonnet-5-5');
+
+    const resolved = await owner.resolve();
+    const readOne = await resolved.read();
+    assert.deepEqual(readOne, {
+      type: 'endpoint',
+      url: 'https://gateway.example.test',
+      key: `synthetic-gw-jwt-${tokenSeq}`,
+    });
+    await resolved.needsReconnect?.();
+    assert.equal(owner.view().connections[0]!.status, 'reconnect');
+
+    const app = Fastify();
+    t.after(() => app.close());
+    owner.register(app);
+    const reconnected = await app.inject({
+      method: 'POST',
+      url: '/api/models/gateway',
+      payload: { connectionId: secondAccount, id },
+    });
+    assert.equal(reconnected.statusCode, 200, reconnected.body);
+    assert.equal(owner.view().connections.length, 1);
+    assert.equal(owner.view().connections[0]!.id, id);
+    assert.equal(owner.view().connections[0]!.status, 'connected');
+    assert.equal(owner.view().connections[0]!.label, 'beta.app.n8n.cloud');
+
+    assert.equal(
+      observedSecrets.some((value) => value.startsWith('synthetic-gw-jwt-')),
+      false,
+    );
+  });
+
   test('server-managed model keys rotate privately and disappear when removed without changing other connections', async (t) => {
     for (const selected of ['managed', 'saved'] as const) {
       await t.test(selected, async (t) => {
@@ -9306,7 +9382,9 @@ test('startup reports never open log paths and use only current desktop events',
 test('environment secret collection covers every model key and token segment before redaction', async () => {
   const { modelProviderInfo } = await import('../src/shared/models.ts');
   const modelEnvironment = Object.fromEntries(
-    Object.values(modelProviderInfo).map(({ env }, index) => [env, `synthetic-model-key-${index}`]),
+    Object.values(modelProviderInfo).flatMap(({ env }, index) =>
+      env ? [[env, `synthetic-model-key-${index}`]] : [],
+    ),
   );
   const legacyEnvironment = Object.fromEntries(
     [
