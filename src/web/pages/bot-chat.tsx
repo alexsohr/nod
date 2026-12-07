@@ -6,6 +6,8 @@ import { ChatTop } from '../components/bots';
 import { ChatBot, type Bot } from '../lib/bots';
 import { Chat } from './chat';
 
+const loadedPages = new Map<string, MessageHistoryPage>();
+
 export function BotChat({
   bot,
   ownerId,
@@ -33,7 +35,9 @@ export function BotChat({
   focusMessageId?: string;
   onReturnToMemory?(): void;
 }) {
-  const [page, setPage] = useState<MessageHistoryPage | null>(null);
+  const [page, setPage] = useState<MessageHistoryPage | null>(
+    () => loadedPages.get(bot.id) ?? null,
+  );
   const [failure, setFailure] = useState('');
   const [attempt, setAttempt] = useState(0);
   const [tools, setTools] = useState<HTMLDivElement | null>(null);
@@ -45,6 +49,7 @@ export function BotChat({
     void api<MessageHistoryPage>(`/api/bots/${bot.id}/messages`)
       .then((next) => {
         if (request.current !== current) return;
+        loadedPages.set(bot.id, next);
         setPage(next);
         setFailure('');
       })
@@ -110,7 +115,7 @@ export function BotChat({
           </Button>
         </div>
       )}
-      {page && (
+      {(page || !failure) && (
         <ChatBot.Provider value={bot.id}>
           <Chat
             key={bot.id}
