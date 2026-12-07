@@ -510,6 +510,7 @@ test(
         assert.deepEqual(
           (await chat(penny.id)).map(({ role, text, botId }) => [role, text, botId]),
           [
+            ['assistant', 'Hi, I’m Penny. What can I take off your plate?', penny.id],
             ['user', 'check the electricity bill', penny.id],
             [
               'assistant',

@@ -5,12 +5,13 @@ import { clayAvailable, clayStateOf, type ClayAvatarState } from '../lib/clay-av
 import { BrandMark } from './brand';
 import { ClayAvatar } from './clay-avatar';
 
-type Size = 'sm' | 'md' | 'lg' | 'xl';
+type Size = 'sm' | 'md' | 'lg' | 'hero' | 'xl';
 
 const clayPixelSize: Record<Size, number> = {
   sm: 28,
   md: 38,
   lg: 60,
+  hero: 84,
   xl: 136,
 };
 

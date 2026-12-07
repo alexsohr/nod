@@ -192,58 +192,16 @@ export function isClayAvatar(value: string): boolean {
 }
 
 export const defaultBotClayPresets: readonly string[] = [
-  formatClayAvatar({
-    character: 'bear',
-    color: 'mint',
-    head: 'none',
-    face: 'glasses',
-    body: 'none',
-  }),
-  formatClayAvatar({ character: 'owl', color: 'sky', head: 'none', face: 'none', body: 'bowtie' }),
-  formatClayAvatar({
-    character: 'robot',
-    color: 'tangerine',
-    head: 'none',
-    face: 'none',
-    body: 'none',
-  }),
-  formatClayAvatar({
-    character: 'ghost',
-    color: 'iris',
-    head: 'beanie',
-    face: 'none',
-    body: 'none',
-  }),
-  formatClayAvatar({
-    character: 'frog',
-    color: 'leaf',
-    head: 'headband',
-    face: 'none',
-    body: 'none',
-  }),
-  formatClayAvatar({
-    character: 'star',
-    color: 'butter',
-    head: 'none',
-    face: 'shades',
-    body: 'none',
-  }),
-  formatClayAvatar({
-    character: 'dog',
-    color: 'tangerine',
-    head: 'bandana',
-    face: 'none',
-    body: 'none',
-  }),
-  formatClayAvatar({
-    character: 'clover',
-    color: 'mint',
-    head: 'headphones',
-    face: 'none',
-    body: 'none',
-  }),
-  formatClayAvatar({ character: 'duck', color: 'butter', head: 'cap', face: 'none', body: 'none' }),
-];
+  'bear:mint',
+  'owl:sky',
+  'robot:tangerine',
+  'ghost:iris',
+  'frog:leaf',
+  'star:butter',
+  'dog:tangerine',
+  'clover:mint',
+  'duck:butter',
+].map((preset) => `clay:${preset}`);
 
 export function pickBotClayAvatar(usedAvatars: readonly string[]): string {
   const used = new Set(usedAvatars);

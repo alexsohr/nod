@@ -117,8 +117,8 @@
   -webkit-user-select: none;
   user-select: none;
 }
-.chat-page .thinking > .ob-glyph {
-  flex: none;
+.chat-page .thinking > .av {
+  margin: 2px;
 }
 .chat-page .message-arriving {
   animation: chat-message-arrive 260ms ease-out;

@@ -12,7 +12,6 @@ import {
 import { botNameLimit } from '../../shared/bots';
 import { clayCanWear, clayColors, clayOptions, clayStyleOf, clayStyles } from '../lib/clay-avatar';
 import { ClayAvatar } from './clay-avatar';
-import { Shuffle } from './icons';
 import { Button, Dialog, DialogContent, DialogTitle, Notice } from './ui';
 
 const hiddenStyles = new Set(['discarded', 'voxel']);
@@ -181,6 +180,7 @@ export function ClayAvatarDialog({
                   type="text"
                   value={name}
                   placeholder="Name"
+                  spellCheck={false}
                   maxLength={botNameLimit}
                   disabled={busy}
                   autoFocus={mode === 'create'}
@@ -193,7 +193,6 @@ export function ClayAvatarDialog({
               ) : (
                 <span className="clay-dialog-name">{initialName}</span>
               )}
-              <span className="clay-dialog-hint">Click to poke</span>
               {error && <Notice kind="error">{error}</Notice>}
             </div>
 
@@ -322,23 +321,12 @@ export function ClayAvatarDialog({
           </div>
 
           <div className="clay-dialog-foot">
-            <Button type="button" variant="ghost" disabled={busy} onClick={shuffle}>
-              <Shuffle size={15} aria-hidden="true" />
+            <Button type="button" variant="secondary" disabled={busy} onClick={shuffle}>
               Shuffle
             </Button>
-            <div className="clay-dialog-foot-actions">
-              <Button
-                type="button"
-                variant="ghost"
-                disabled={busy}
-                onClick={() => onOpenChange(false)}
-              >
-                Cancel
-              </Button>
-              <Button type="submit" disabled={!canSubmit}>
-                {primaryLabel}
-              </Button>
-            </div>
+            <Button type="submit" disabled={!canSubmit}>
+              {primaryLabel}
+            </Button>
           </div>
         </form>
       </DialogContent>

@@ -276,7 +276,7 @@ function Workspace({
   return (
     <div
       ref={shell}
-      className={`app-shell${panelHidden ? ' panel-hidden' : ''}${entering ? ' shell-entering' : ''}${inSettings ? ' settings-open' : ''}`}
+      className={`app-shell${entering ? ' shell-entering' : ''}${inSettings ? ' settings-open' : ''}`}
     >
       <PanelProvider
         path={path}

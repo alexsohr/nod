@@ -1,8 +1,20 @@
-import { useEffect, useRef } from 'react';
-import { PanelLeftOpen } from './icons';
-import { Tooltip } from './tooltip';
-import { desktopSettingsAvailable } from '../lib/desktop';
-import { isEditingTarget, navigationShortcut, shortcutLabel } from '../lib/navigation';
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { isEditingTarget, navigationShortcut } from '../lib/navigation';
+import { readUiPreference, writeUiPreference } from '../lib/ui-preferences';
+
+const defaultWidth = 260;
+const minimumWidth = 200;
+const maximumWidth = 420;
+const collapseWidth = 120;
+const railWidth = 64;
+
+const clampWidth = (value: number) =>
+  Math.round(Math.min(Math.max(value, minimumWidth), maximumWidth));
+
+function savedWidth() {
+  const value = Number(readUiPreference('nod.sidebar-width'));
+  return value ? clampWidth(value) : defaultWidth;
+}
 
 export function Sidebar({
   nav,
@@ -16,11 +28,49 @@ export function Sidebar({
   onNavigate(path: string): void;
 }) {
   const mac = /Mac|iPhone|iPad/.test(navigator.platform);
-  const desktop = desktopSettingsAvailable();
   const navigate = useRef(onNavigate);
   navigate.current = onNavigate;
   const toggle = useRef(onToggle);
   toggle.current = onToggle;
+  const aside = useRef<HTMLElement>(null);
+  const [width, setWidth] = useState(savedWidth);
+  const [preview, setPreview] = useState<boolean>();
+  const rail = preview ?? panelHidden;
+  function saveWidth(next: number) {
+    setWidth(next);
+    writeUiPreference('nod.sidebar-width', String(next));
+  }
+  function resize(event: ReactPointerEvent<HTMLDivElement>) {
+    const left = aside.current?.getBoundingClientRect().left;
+    if (left === undefined || event.button !== 0) return;
+    event.preventDefault();
+    const handle = event.currentTarget;
+    handle.setPointerCapture(event.pointerId);
+    const start = width;
+    let latest = width;
+    let collapse = panelHidden;
+    document.documentElement.classList.add('is-resizing-sidebar');
+    const follow = (move: PointerEvent) => {
+      const raw = move.clientX - left;
+      collapse = raw < collapseWidth;
+      setPreview(collapse);
+      if (!collapse) {
+        latest = clampWidth(raw);
+        setWidth(latest);
+      }
+    };
+    const stop = () => {
+      document.documentElement.classList.remove('is-resizing-sidebar');
+      handle.removeEventListener('pointermove', follow);
+      setPreview(undefined);
+      if (collapse) setWidth(start);
+      else saveWidth(latest);
+      if (collapse !== panelHidden) toggle.current();
+    };
+    handle.addEventListener('pointermove', follow);
+    handle.addEventListener('pointerup', stop, { once: true });
+    handle.addEventListener('pointercancel', stop, { once: true });
+  }
   useEffect(() => {
     let focusFrame: number | undefined;
     const down = (event: KeyboardEvent) => {
@@ -67,25 +117,43 @@ export function Sidebar({
   }, [mac]);
   return (
     <>
-      <aside className="sidebar" aria-label="Sidebar">
+      <aside
+        ref={aside}
+        className={`sidebar${rail ? ' sidebar-rail' : ''}`}
+        aria-label="Sidebar"
+        style={{ ['--sidebar-width' as string]: `${width}px` }}
+      >
         {nav}
       </aside>
-      {panelHidden && (
-        <Tooltip
-          content="Show sidebar"
-          shortcut={desktop ? shortcutLabel('b', mac) : undefined}
-          side="right"
-        >
-          <button
-            type="button"
-            className="sidebar-show"
-            aria-label="Show sidebar"
-            onClick={() => onToggle()}
-          >
-            <PanelLeftOpen size={16} aria-hidden="true" />
-          </button>
-        </Tooltip>
-      )}
+      <div
+        className="sidebar-resize"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize sidebar"
+        aria-valuemin={railWidth}
+        aria-valuemax={maximumWidth}
+        aria-valuenow={rail ? railWidth : width}
+        tabIndex={0}
+        onPointerDown={resize}
+        onDoubleClick={() => {
+          saveWidth(defaultWidth);
+          if (panelHidden) toggle.current();
+        }}
+        onKeyDown={(event) => {
+          if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+          event.preventDefault();
+          const grow = event.key === 'ArrowRight';
+          if (panelHidden) {
+            if (grow) toggle.current();
+            return;
+          }
+          if (!grow && width <= minimumWidth) {
+            toggle.current();
+            return;
+          }
+          saveWidth(clampWidth(width + (grow ? 24 : -24)));
+        }}
+      />
     </>
   );
 }

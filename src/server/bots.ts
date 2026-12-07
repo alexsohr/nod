@@ -18,7 +18,7 @@ import { modelSelectionInput } from './models.ts';
 import { activeThreadSql } from './history.ts';
 import { cancellationTransaction } from './db.ts';
 import { afterCommit, transaction } from './transaction.ts';
-import { cancelTurns, lockThread } from './thread.ts';
+import { activeThread, cancelTurns, lockThread } from './thread.ts';
 import { refresh } from './events.ts';
 import { localArtifacts } from './artifacts.ts';
 import { logFailure } from './failure-log.ts';
@@ -219,6 +219,12 @@ export function createBots(options: {
         avatar,
         JSON.stringify(model),
       ],
+    );
+    const thread = await activeThread(client, ownerId);
+    await client.query(
+      `INSERT INTO messages(id,owner_id,role,text,thread_id,bot_id,created_at)
+       VALUES($1,$2,'assistant',$3,$4,$5,clock_timestamp())`,
+      [randomUUID(), ownerId, `Hi, I’m ${name}. What can I take off your plate?`, thread.id, id],
     );
     return id;
   }

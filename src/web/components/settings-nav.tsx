@@ -22,11 +22,31 @@ export function SettingsNav({
 }) {
   return (
     <nav className="settings-nav" aria-label="Settings sections">
-      <h1 className="settings-nav-title">Settings</h1>
-      {account && (
-        <ul>
-          {settingsSections.map((item) => (
-            <li key={item.id}>
+      <div className="settings-nav-links">
+        {account && (
+          <ul>
+            {settingsSections.map((item) => (
+              <li key={item.id}>
+                <a
+                  href={item.path}
+                  className="settings-nav-item"
+                  aria-current={path === item.path ? 'page' : undefined}
+                  onClick={(event) => {
+                    if (!plain(event)) return;
+                    event.preventDefault();
+                    account.onSettings(item.label, event.currentTarget);
+                  }}
+                >
+                  <item.icon size={16} aria-hidden="true" />
+                  <span>{item.label}</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        )}
+        <ul className="settings-nav-ruled">
+          {settingsPages.map((item) => (
+            <li key={item.path}>
               <a
                 href={item.path}
                 className="settings-nav-item"
@@ -34,7 +54,7 @@ export function SettingsNav({
                 onClick={(event) => {
                   if (!plain(event)) return;
                   event.preventDefault();
-                  account.onSettings(item.label, event.currentTarget);
+                  onNavigate(item.path);
                 }}
               >
                 <item.icon size={16} aria-hidden="true" />
@@ -43,26 +63,7 @@ export function SettingsNav({
             </li>
           ))}
         </ul>
-      )}
-      <ul className="settings-nav-ruled">
-        {settingsPages.map((item) => (
-          <li key={item.path}>
-            <a
-              href={item.path}
-              className="settings-nav-item"
-              aria-current={path === item.path ? 'page' : undefined}
-              onClick={(event) => {
-                if (!plain(event)) return;
-                event.preventDefault();
-                onNavigate(item.path);
-              }}
-            >
-              <item.icon size={16} aria-hidden="true" />
-              <span>{item.label}</span>
-            </a>
-          </li>
-        ))}
-      </ul>
+      </div>
     </nav>
   );
 }

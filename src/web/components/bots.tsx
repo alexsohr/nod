@@ -16,7 +16,7 @@ import { botEmojis, botInstructionsLimit, botNameLimit } from '../../shared/bots
 import { defaultNodClayAvatar, parseClayAvatar, pickBotClayAvatar } from '../../shared/clay-avatar';
 import { api, errorMessage } from '../lib/api';
 import { botActivity, botLine, botPath, type Bot } from '../lib/bots';
-import { clayAvailable, clayStateOf } from '../lib/clay-avatar';
+import { clayAvailable } from '../lib/clay-avatar';
 import { useDateFormat } from '../lib/date-format';
 import { scheduleDate, scheduleLabel } from '../lib/schedules';
 import { schedulesPath } from '../lib/schedule-reconciliation';
@@ -27,7 +27,16 @@ import { NodAvatar, BotAvatar } from './bot-avatar';
 import { ClayAvatarDialog } from './clay-avatar-dialog';
 import { LiveLine } from './live-line';
 import { sidebarItems } from '../lib/navigation';
-import { Button, Dialog, DialogContent, DialogTitle, Input, Loading, Notice } from './ui';
+import {
+  Button,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+  Input,
+  Loading,
+  Notice,
+} from './ui';
 import { EmojiCatalog } from './emoji-picker';
 
 function plain(event: MouseEvent) {
@@ -90,27 +99,18 @@ async function removeBot(id: string) {
   botsChanged();
 }
 
-function RowMarker({ bot, unread }: { bot: Bot; unread: boolean }) {
-  if (bot.status === 'needs_you')
-    return <span className="bot-dot bot-dot-needs" aria-label="Needs you" />;
-  if (unread) return <span className="bot-dot" aria-label="Unread" />;
-  if (bot.status === 'working')
-    return <span className="bot-dot bot-dot-working" aria-label="Working" />;
-  return null;
-}
-
 function ContextMenu({
   bot,
   point,
   onClose,
-  onOpen,
-  onRemoved,
+  onEdit,
+  onRemove,
 }: {
   bot: Bot;
   point: { x: number; y: number };
   onClose(): void;
-  onOpen(): void;
-  onRemoved(): void;
+  onEdit(): void;
+  onRemove(): void;
 }) {
   const menu = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState(point);
@@ -156,10 +156,10 @@ function ContextMenu({
         role="menuitem"
         onClick={() => {
           onClose();
-          onOpen();
+          onEdit();
         }}
       >
-        Open chat
+        Edit nod
       </button>
       <button
         type="button"
@@ -167,18 +167,105 @@ function ContextMenu({
         className="danger"
         onClick={() => {
           onClose();
-          void removeBot(bot.id)
-            .then(() => {
-              toast(`Removed ${bot.name}`);
-              onRemoved();
-            })
-            .catch((cause) => toast(errorMessage(cause)));
+          onRemove();
         }}
       >
         Remove {bot.name}
       </button>
     </div>,
     document.body,
+  );
+}
+
+function EditBotDialog({ bot, onClose }: { bot: Bot; onClose(): void }) {
+  const [open, setOpen] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  return (
+    <ClayAvatarDialog
+      open={open}
+      mode="edit"
+      title="Edit nod"
+      initialName={bot.name}
+      avatar={bot.avatar}
+      fallbackAvatar={parseClayAvatar(bot.avatar) ?? defaultNodClayAvatar}
+      busy={busy}
+      error={error}
+      onClearError={() => setError('')}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) onClose();
+      }}
+      onSubmit={async ({ name, avatar }) => {
+        const change = {
+          ...(name !== bot.name && { name }),
+          ...(avatar !== bot.avatar && { avatar }),
+        };
+        if (!Object.keys(change).length) {
+          setOpen(false);
+          onClose();
+          return;
+        }
+        setBusy(true);
+        setError('');
+        try {
+          await changeBot(bot.id, change);
+          toast(`Saved ${name}`);
+          setOpen(false);
+          onClose();
+        } catch (cause) {
+          setError(errorMessage(cause));
+        } finally {
+          setBusy(false);
+        }
+      }}
+    />
+  );
+}
+
+function RemoveBotDialog({
+  bot,
+  onClose,
+  onRemoved,
+}: {
+  bot: Bot;
+  onClose(): void;
+  onRemoved(): void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function remove() {
+    setBusy(true);
+    setError('');
+    try {
+      await removeBot(bot.id);
+      toast(`Removed ${bot.name}`);
+      onRemoved();
+      onClose();
+    } catch (cause) {
+      setError(errorMessage(cause));
+      setBusy(false);
+    }
+  }
+  return (
+    <Dialog open onOpenChange={(next) => !next && !busy && onClose()}>
+      <DialogContent className="delete-plan-dialog">
+        <DialogTitle>Remove {bot.name}?</DialogTitle>
+        <DialogDescription>
+          Stops its chat and work, and deletes its schedules and memory. Its files stay in the
+          workspace.
+        </DialogDescription>
+        {error && <Notice kind="error">{error}</Notice>}
+        <div className="delete-plan-actions">
+          <Button variant="ghost" disabled={busy} onClick={onClose}>
+            Cancel
+          </Button>
+          <Button variant="destructive" disabled={busy} onClick={() => void remove()}>
+            {busy ? 'Removing…' : 'Remove'}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -214,6 +301,8 @@ export function BotNav({
   const known = useRef<Set<string> | null>(null);
   const [fresh, setFresh] = useState<Set<string>>(new Set());
   const [menu, setMenu] = useState<{ bot: Bot; point: { x: number; y: number } }>();
+  const [editing, setEditing] = useState<Bot>();
+  const [removing, setRemoving] = useState<Bot>();
   const ids = bots.map((bot) => bot.id).join();
   useEffect(() => {
     const next = new Set(bots.map((bot) => bot.id));
@@ -264,11 +353,7 @@ export function BotNav({
             )}
           </span>
         </span>
-        {nodUnread ? (
-          <span className="bot-dot" aria-hidden="true" />
-        ) : nodWorking ? (
-          <span className="bot-dot bot-dot-working" aria-hidden="true" />
-        ) : null}
+        {nodUnread && <span className="bot-dot" aria-hidden="true" />}
       </a>
       {bots.length > 0 && (
         <>
@@ -319,7 +404,7 @@ export function BotNav({
                         )}
                       </span>
                     </span>
-                    <RowMarker bot={bot} unread={isUnread} />
+                    {isUnread && <span className="bot-dot" aria-label="Unread" />}
                   </a>
                 </li>
               );
@@ -357,9 +442,20 @@ export function BotNav({
           bot={menu.bot}
           point={menu.point}
           onClose={() => setMenu(undefined)}
-          onOpen={() => onNavigate(botPath(menu.bot.id))}
+          onEdit={() => setEditing(menu.bot)}
+          onRemove={() => setRemoving(menu.bot)}
+        />
+      )}
+      {editing && (
+        <EditBotDialog key={editing.id} bot={editing} onClose={() => setEditing(undefined)} />
+      )}
+      {removing && (
+        <RemoveBotDialog
+          key={removing.id}
+          bot={removing}
+          onClose={() => setRemoving(undefined)}
           onRemoved={() => {
-            if (menu.bot.id === activeId) onNavigate('/');
+            if (removing.id === activeId) onNavigate('/');
           }}
         />
       )}
@@ -542,11 +638,15 @@ function AvatarField({
   name,
   avatar,
   status,
+  size = 'lg',
+  bot,
   onPick,
 }: {
   name: string;
   avatar: string;
   status?: Bot['status'];
+  bot?: Bot;
+  size?: 'lg' | 'hero';
   onPick(next: string): Promise<unknown> | void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -600,7 +700,7 @@ function AvatarField({
           setMenuOpen(true);
         }}
       >
-        <BotAvatar name={name} avatar={avatar} status={status} size="lg" />
+        <BotAvatar name={name} avatar={avatar} status={status} size={size} />
         <span className="avatar-edit-badge" aria-hidden="true">
           <Pencil size={11} />
         </span>
@@ -615,32 +715,36 @@ function AvatarField({
           onClose={closeMenu}
         />
       )}
-      <ClayAvatarDialog
-        open={clayOpen}
-        mode="edit"
-        title={`Edit ${name}`}
-        initialName={name}
-        canEditName={false}
-        avatar={avatar}
-        fallbackAvatar={fallback}
-        busy={busy}
-        error={error}
-        onClearError={() => setError('')}
-        onOpenChange={setClayOpen}
-        onSubmit={async ({ avatar: next }) => {
-          setBusy(true);
-          setError('');
-          try {
-            await onPick(next);
-            toast('Avatar updated');
-            setClayOpen(false);
-          } catch (cause) {
-            setError(errorMessage(cause));
-          } finally {
-            setBusy(false);
-          }
-        }}
-      />
+      {bot ? (
+        clayOpen && <EditBotDialog bot={bot} onClose={() => setClayOpen(false)} />
+      ) : (
+        <ClayAvatarDialog
+          open={clayOpen}
+          mode="edit"
+          title={`Edit ${name}`}
+          initialName={name}
+          canEditName={false}
+          avatar={avatar}
+          fallbackAvatar={fallback}
+          busy={busy}
+          error={error}
+          onClearError={() => setError('')}
+          onOpenChange={setClayOpen}
+          onSubmit={async ({ avatar: next }) => {
+            setBusy(true);
+            setError('');
+            try {
+              await onPick(next);
+              toast('Avatar updated');
+              setClayOpen(false);
+            } catch (cause) {
+              setError(errorMessage(cause));
+            } finally {
+              setBusy(false);
+            }
+          }}
+        />
+      )}
     </span>
   );
 }
@@ -992,10 +1096,12 @@ export function BotPanel({
               name={bot.name}
               avatar={bot.avatar}
               status={bot.status}
+              bot={bot}
+              size="hero"
               onPick={(avatar) => changeBot(bot.id, { avatar })}
             />
           ) : (
-            <NodAvatar size="lg" pokeable />
+            <NodAvatar size="hero" pokeable />
           )}
           <div className="panel-identity-text">
             {bot ? (
@@ -1055,30 +1161,9 @@ export function BotPanel({
               </div>
             </div>
             <PanelSchedules onNavigate={onNavigate} onClose={onClose} />
-            <p className="panel-note">
-              Nod can’t be renamed or removed. It holds your Vault, approvals and settings, and
-              every nod’s actions go through its trust check.
-            </p>
           </>
         )}
       </div>
     </aside>
-  );
-}
-
-export function BotEmpty({ bot }: { bot: Bot }): ReactNode {
-  return (
-    <div className="bot-empty-chat">
-      <BotAvatar
-        name={bot.name}
-        avatar={bot.avatar}
-        state={clayStateOf(bot.status)}
-        size="xl"
-        ground
-        pokeable
-      />
-      <p>Hi, I’m {bot.name}. What can I take off your plate?</p>
-      {bot.job && <p className="bot-empty-job">{bot.job}</p>}
-    </div>
   );
 }

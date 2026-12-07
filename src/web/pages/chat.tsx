@@ -52,7 +52,7 @@ import { ArtifactWorkspace } from '../components/artifact-drawer';
 import { PrivateEntryWorkspace } from '../components/private-entry';
 import { PhoneOfferCard } from '../components/phone-offer';
 import { BrandMark } from '../components/brand';
-import { NodAvatar } from '../components/bot-avatar';
+import { BotAvatar, NodAvatar } from '../components/bot-avatar';
 import { FeedbackLauncher } from '../components/feedback-discovery';
 import { Button, Notice } from '../components/ui';
 import type { ModelSelection } from '../../shared/models';
@@ -67,7 +67,7 @@ import {
   suggestedTaskStatus,
 } from '../lib/chat-messages';
 import { formatDayLabel, isSameDay, useDateFormat } from '../lib/date-format';
-import { NodGlyph, Rise, prefersReducedMotion } from '../components/motion';
+import { Rise, prefersReducedMotion } from '../components/motion';
 import { LiveLine } from '../components/live-line';
 import { TaskChip, TaskLine, TaskStackCard } from '../components/task-stack';
 import { recordingSource } from '../lib/recording';
@@ -143,7 +143,15 @@ function Welcome() {
     </div>
   );
 }
+function WorkingAvatar({ chat }: { chat?: Bot }) {
+  return chat ? (
+    <BotAvatar name={chat.name} avatar={chat.avatar} size="sm" state="thinking" />
+  ) : (
+    <NodAvatar size="sm" state="thinking" />
+  );
+}
 function Working({
+  bot,
   items = [],
   label,
   sending = false,
@@ -151,6 +159,7 @@ function Working({
   quiet = true,
   routed,
 }: {
+  bot?: Bot;
   items?: Activity[];
   label?: string;
   sending?: boolean;
@@ -167,7 +176,7 @@ function Working({
   if (!thinking && !label && !receipt && routed)
     return (
       <div className="thinking">
-        <NodGlyph size={28} mode="thinking" />
+        <WorkingAvatar chat={bot} />
         <div className="working-details">
           <WorkLabel work={routed} mark={false} />
         </div>
@@ -176,7 +185,7 @@ function Working({
   if (!thinking && !label && !receipt && !found) return null;
   return (
     <div className="thinking" hidden={!thinking && !label && !receipt}>
-      <NodGlyph size={28} mode="thinking" />
+      <WorkingAvatar chat={bot} />
       <div className="working-details">
         <div className="working-text">
           <div hidden={!thinking}>
@@ -441,12 +450,10 @@ export function Chat({
   onDismissFeedbackDiscovery,
   onReturnToMemory,
   chat,
-  empty,
   turnTraces = false,
   onReset,
 }: {
   chat?: Bot;
-  empty?: ReactNode;
   turnTraces?: boolean;
   onReset?(threadId: string): Promise<unknown>;
   ownerId: string;
@@ -2817,7 +2824,7 @@ export function Chat({
               !welcoming &&
               !working &&
               !sending &&
-              (state.configuration.llmReady ? chat ? empty : <Welcome /> : modelSetup)}
+              (state.configuration.llmReady ? !chat && <Welcome /> : modelSetup)}
             <div
               className="messages"
               role="log"
@@ -2860,6 +2867,7 @@ export function Chat({
               ]}
               {planning ? (
                 <Working
+                  bot={chat}
                   label={
                     connected
                       ? state.planningStep || 'Pulling together a few ideas to get started'
@@ -2868,6 +2876,7 @@ export function Chat({
                 />
               ) : (
                 <Working
+                  bot={chat}
                   items={connected ? (holding && finishing ? [finishing, ...live] : live) : []}
                   sending={sending}
                   writing={Boolean(streamEntries.length) && finishing?.doing !== 'tool'}

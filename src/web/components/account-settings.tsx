@@ -1,6 +1,6 @@
 import { focusMessage } from '../lib/bots';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowUpRight, Ellipsis } from './icons';
+import { ArrowUpRight } from './icons';
 import type { AccountControls, AccountTab } from './account-menu';
 import {
   Button,
@@ -19,7 +19,6 @@ import { VoiceSettings } from './voice-settings';
 import { Memory, type MemoryNavigationState } from '../pages/memory';
 import { GeneralPreferences, QuietHours } from './settings-preferences';
 import { SettingsDraftContext, useSettingsDrafts } from './settings-drafts';
-import { ActionMenu, ActionMenuItem } from './action-menu';
 import { BrowserNotificationSettings } from './browser-notifications';
 import { useDesktopSettings } from './desktop-settings';
 import {
@@ -66,7 +65,6 @@ export function AccountSettings({
   const [removing, setRemoving] = useState(false);
   const content = useRef<HTMLDivElement>(null);
   const jumped = useRef<{ target: string; top: number } | null>(null);
-  const title = useRef<HTMLHeadingElement>(null);
   const reviewTitle = useRef<HTMLHeadingElement>(null);
   const exitAction = useRef<(() => void) | null>(null);
   const memorySourceView = useRef<{ ownerId: string; view: MemoryNavigationState } | null>(null);
@@ -300,44 +298,10 @@ export function AccountSettings({
     });
   return (
     <SettingsDraftContext.Provider value={register}>
-      <section
-        className="account-settings settings-page"
-        hidden={!open}
-        aria-labelledby={`${id}-heading`}
-      >
+      <section className="account-settings settings-page" hidden={!open} aria-label="Settings">
         {open && (
           <>
             <div className="settings-main">
-              <header className="chat-header settings-header">
-                <div className="chat-header-copy">
-                  <h1 id={`${id}-heading`} ref={title} tabIndex={-1}>
-                    {settingsSections.find((item) => item.id === section)?.label ?? 'Settings'}
-                  </h1>
-                  <p>Settings</p>
-                </div>
-                {onReplayOnboarding && (
-                  <ActionMenu
-                    label="Settings options"
-                    trigger={
-                      <Button variant="ghost" size="icon" title="Settings options">
-                        <Ellipsis size={18} />
-                      </Button>
-                    }
-                    contentClassName="action-menu-compact"
-                  >
-                    {(close) => (
-                      <ActionMenuItem
-                        onClick={() => {
-                          close();
-                          requestExit(onReplayOnboarding);
-                        }}
-                      >
-                        Replay onboarding
-                      </ActionMenuItem>
-                    )}
-                  </ActionMenu>
-                )}
-              </header>
               <div className="settings-scroll" ref={content} onScroll={trackScroll}>
                 <div className="account-settings-body">
                   {native.error && (
@@ -355,6 +319,20 @@ export function AccountSettings({
                       General
                     </h2>
                     <GeneralPreferences account={account} native={native} desktop={desktop} />
+                    {onReplayOnboarding && (
+                      <section className="account-region">
+                        <div className="account-preference-row">
+                          <span>Onboarding</span>
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => requestExit(onReplayOnboarding)}
+                          >
+                            Replay onboarding
+                          </Button>
+                        </div>
+                      </section>
+                    )}
                   </section>
                   <section className="settings-category" aria-labelledby={`${id}-notifications`}>
                     <h2 id={`${id}-notifications`} tabIndex={-1}>

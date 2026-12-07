@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AppState, Message, MessageHistoryPage } from '../../shared/contracts';
 import { api, errorMessage } from '../lib/api';
 import { Button, Notice } from '../components/ui';
-import { ChatTop, BotEmpty } from '../components/bots';
+import { ChatTop } from '../components/bots';
 import { ChatBot, type Bot } from '../lib/bots';
 import { Chat } from './chat';
 
@@ -126,7 +126,6 @@ export function BotChat({
             initialFocusMessageId={focusMessageId}
             onReturnToMemory={onReturnToMemory}
             onFeedback={onFeedback}
-            empty={<BotEmpty bot={bot} />}
           />
         </ChatBot.Provider>
       )}
