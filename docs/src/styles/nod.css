@@ -1228,6 +1228,122 @@ body.lp {
   pointer-events: none;
 }
 
+.nod-screen .nod-avatar {
+  flex: 0 0 auto;
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--nod-surface);
+  font-family: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif;
+  font-size: 16px;
+  line-height: 1;
+}
+.nod-screen .nod-avatar-main {
+  color: var(--nod-ink);
+}
+.nod-screen .nod-avatar-main svg {
+  width: 20px;
+  height: 20px;
+}
+.nod-screen .nod-roster {
+  list-style: none;
+  display: grid;
+  gap: 4px;
+}
+.nod-screen .nod-roster-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: var(--nod-surface);
+}
+.nod-screen .nod-roster-row .nod-avatar {
+  background: var(--gray-15, #f1f1f1);
+}
+.nod-screen .nod-roster-text {
+  flex: 1 1 auto;
+  display: grid;
+  min-width: 0;
+}
+.nod-screen .nod-roster-text b {
+  font-weight: 500;
+  font-size: 16px;
+}
+.nod-screen .nod-roster-text small {
+  color: var(--nod-muted);
+  font-size: 14px;
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nod-screen .nod-roster-status {
+  flex: 0 0 auto;
+  grid-area: 1 / 1;
+  color: var(--nod-muted);
+  font-size: 14px;
+  white-space: nowrap;
+}
+.nod-screen .nod-roster-status.is-new {
+  padding: 2px 10px;
+  border-radius: 400px;
+  background: var(--nod-sent);
+  color: var(--nod-ink);
+  font-weight: 500;
+}
+.nod-screen .nod-roster-row:has(.nod-roster-status.is-live) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+.nod-screen .nod-roster-row:has(.nod-roster-status.is-live) .nod-roster-status {
+  grid-area: 1 / 3;
+  justify-self: end;
+}
+.nod-screen .nod-roster-add {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--nod-border);
+}
+.nod-screen .nod-roster-add .nod-avatar {
+  font-family: var(--nod-font);
+  color: var(--nod-muted);
+}
+.nod-screen .nod-chat-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+  font-size: 16px;
+}
+.nod-screen .nod-chat-head b {
+  font-weight: 500;
+}
+.nod-screen .nod-memory-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 2px 10px 2px 2px;
+  border: 1px solid var(--nod-border);
+  border-radius: 400px;
+  color: var(--nod-muted);
+  font-size: 13px;
+}
+.nod-screen .nod-memory-chip .nod-avatar,
+.nod-screen .nod-open-chat .nod-avatar {
+  width: 24px;
+  height: 24px;
+  font-size: 13px;
+  background: var(--gray-15, #f1f1f1);
+}
+.nod-screen .nod-open-chat {
+  margin-top: 8px;
+  padding-left: 4px;
+  box-shadow: inset 0 0 0 1px var(--nod-border);
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .nod-screen[data-story] [data-at]:not(.nod-mark, .nod-attachment, .nod-cursor) {
     opacity: 0;
