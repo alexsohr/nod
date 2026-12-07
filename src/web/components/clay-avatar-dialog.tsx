@@ -147,6 +147,11 @@ export function ClayAvatarDialog({
         className="clay-dialog"
         aria-describedby={undefined}
         onCloseAutoFocus={onCloseAutoFocus}
+        onOpenAutoFocus={(event) => {
+          if (mode === 'create') return;
+          event.preventDefault();
+          (event.currentTarget as HTMLElement).focus();
+        }}
       >
         <form
           className="clay-dialog-form"
@@ -321,7 +326,7 @@ export function ClayAvatarDialog({
           </div>
 
           <div className="clay-dialog-foot">
-            <Button type="button" variant="secondary" disabled={busy} onClick={shuffle}>
+            <Button type="button" variant="ghost" disabled={busy} onClick={shuffle}>
               Shuffle
             </Button>
             <Button type="submit" disabled={!canSubmit}>

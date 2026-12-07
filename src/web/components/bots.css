@@ -93,13 +93,15 @@
 .sidebar-resize::after {
   content: '';
   position: absolute;
-  inset: 0 3px;
+  inset: 0 3.5px;
   background: transparent;
-  transition: background 120ms ease;
+  transition: background 160ms ease;
 }
 .sidebar-resize:hover::after,
-.sidebar-resize:focus-visible::after,
 .is-resizing-sidebar .sidebar-resize::after {
+  background: color-mix(in srgb, var(--foreground) 14%, transparent);
+}
+.sidebar-resize:focus-visible::after {
   background: var(--ring);
 }
 .is-resizing-sidebar {
@@ -1500,11 +1502,6 @@ button.panel-row-head {
   height: 40px;
   padding: 0 22px;
   border-radius: 999px;
-}
-
-.clay-dialog-foot .button-secondary {
-  background: var(--surface-inset);
-  color: var(--foreground);
 }
 
 .clay-dialog-foot {
