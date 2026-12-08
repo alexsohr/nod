@@ -3,9 +3,9 @@ import { isEditingTarget, navigationShortcut } from '../lib/navigation';
 import { readUiPreference, writeUiPreference } from '../lib/ui-preferences';
 
 const defaultWidth = 260;
-const minimumWidth = 200;
+const minimumWidth = 240;
 const maximumWidth = 420;
-const collapseWidth = 120;
+const collapseWidth = 190;
 const railWidth = 64;
 
 const clampWidth = (value: number) =>

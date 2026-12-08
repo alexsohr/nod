@@ -31,7 +31,7 @@ export interface Bot {
   createdAt: string;
   status: BotStatus;
   question: string | null;
-  lastMessage: { from: 'owner' | 'bot'; text: string } | null;
+  lastMessage: { from: 'owner' | 'bot'; text: string; at: string } | null;
   latestReply: { id: string; at: string } | null;
 }
 

@@ -304,6 +304,27 @@ export function BotNav({
   const [editing, setEditing] = useState<Bot>();
   const [removing, setRemoving] = useState<Bot>();
   const ids = bots.map((bot) => bot.id).join();
+  const list = useRef<HTMLUListElement>(null);
+  const rowTops = useRef(new Map<string, number>());
+  useLayoutEffect(() => {
+    const rows = [
+      ...(list.current?.querySelectorAll<HTMLElement>(':scope > li[data-bot-id]') ?? []),
+    ];
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const tops = new Map<string, number>();
+    for (const row of rows) {
+      const id = row.dataset.botId!;
+      const top = row.offsetTop;
+      tops.set(id, top);
+      const before = rowTops.current.get(id);
+      if (still || before === undefined || before === top) continue;
+      row.animate(
+        [{ transform: `translateY(${before - top}px)` }, { transform: 'translateY(0)' }],
+        { duration: 360, easing: 'cubic-bezier(0.2, 0, 0, 1)' },
+      );
+    }
+    rowTops.current = tops;
+  }, [ids]);
   useEffect(() => {
     const next = new Set(bots.map((bot) => bot.id));
     if (known.current) {
@@ -368,13 +389,17 @@ export function BotNav({
       {bots.length > 0 && (
         <>
           <hr className="bot-divider" aria-hidden="true" />
-          <ul className="bot-list">
+          <ul className="bot-list" ref={list}>
             {bots.map((bot) => {
               const active = bot.id === activeId;
               const isUnread = !active && unread(bot);
               const live = botActivity(activity, bot.id);
               return (
-                <li key={bot.id} className={fresh.has(bot.id) ? 'bot-fresh' : ''}>
+                <li
+                  key={bot.id}
+                  data-bot-id={bot.id}
+                  className={fresh.has(bot.id) ? 'bot-fresh' : ''}
+                >
                   <a
                     href={botPath(bot.id)}
                     className="bot-item"

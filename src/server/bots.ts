@@ -98,25 +98,26 @@ export function createBots(options: {
       question: string | null;
       last_role: string | null;
       last_text: string | null;
+      last_at: Date | null;
       latest_id: string | null;
       latest_at: Date | null;
     }>(
       `SELECT b.id,b.name,b.job,b.instructions,b.avatar,b.model,b.created_at,t.status,q.text AS question,
-         last.role AS last_role,last.text AS last_text,latest.id AS latest_id,latest.created_at AS latest_at
+         last.role AS last_role,last.text AS last_text,last.created_at AS last_at,latest.id AS latest_id,latest.created_at AS latest_at
        FROM bots b
        LEFT JOIN LATERAL (SELECT u.id,u.status FROM turns u WHERE u.owner_id=b.owner_id AND u.bot_id=b.id
          ORDER BY u.created_at DESC,u.id DESC LIMIT 1) t ON true
        LEFT JOIN LATERAL (SELECT m.text FROM messages m WHERE t.status='waiting' AND m.owner_id=b.owner_id
          AND m.turn_id=t.id AND m.role='assistant' AND m.hidden_at IS NULL AND m.text<>''
          ORDER BY m.created_at DESC,m.id DESC LIMIT 1) q ON true
-       LEFT JOIN LATERAL (SELECT m.role,m.text FROM messages m WHERE m.owner_id=b.owner_id AND m.bot_id=b.id
+       LEFT JOIN LATERAL (SELECT m.role,m.text,m.created_at FROM messages m WHERE m.owner_id=b.owner_id AND m.bot_id=b.id
          AND m.hidden_at IS NULL AND m.text<>'' AND ${activeThreadSql('m')}
          ORDER BY m.created_at DESC,m.id DESC LIMIT 1) last ON true
        LEFT JOIN LATERAL (SELECT m.id,m.created_at FROM messages m WHERE m.owner_id=b.owner_id AND m.bot_id=b.id
          AND m.role='assistant' AND m.hidden_at IS NULL AND ${activeThreadSql('m')}
          ORDER BY m.created_at DESC,m.id DESC LIMIT 1) latest ON true
        WHERE b.owner_id=$1 AND b.archived_at IS NULL AND ($2::uuid IS NULL OR b.id=$2)
-       ORDER BY b.created_at,b.id`,
+       ORDER BY COALESCE(last.created_at,b.created_at) DESC,b.id`,
       [ownerId, id ?? null],
     );
     return rows.map((row) => {
@@ -132,7 +133,11 @@ export function createBots(options: {
         status,
         question: status === 'needs_you' && row.question ? line(row.question, 400) : null,
         lastMessage: row.last_text
-          ? { from: row.last_role === 'user' ? 'owner' : 'bot', text: line(row.last_text, 200) }
+          ? {
+              from: row.last_role === 'user' ? 'owner' : 'bot',
+              text: line(row.last_text, 200),
+              at: (row.last_at ?? row.created_at).toISOString(),
+            }
           : null,
         latestReply:
           row.latest_id && row.latest_at

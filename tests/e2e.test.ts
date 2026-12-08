@@ -592,8 +592,8 @@ test(
       assert.deepEqual(
         bots.map(({ name, job }) => [name, job]),
         [
-          ['Penny', 'Track my bills'],
           ['Scout', 'Research trips'],
+          ['Penny', 'Track my bills'],
         ],
       );
       assert.equal(messages.at(-1)?.text, 'Made Scout | note team/nod.md');
@@ -700,7 +700,7 @@ test(
       await nod.api('DELETE', `/api/bots/${scout.id}`);
       assert.deepEqual(
         (await nod.state()).bots.map(({ name }) => name),
-        ['Pip', 'Quill'],
+        ['Quill', 'Pip'],
       );
       await assert.rejects(nod.send('are you there?', { botId: scout.id }), /404/);
       await assert.rejects(nod.api('DELETE', '/api/bots/nod'), /400/);

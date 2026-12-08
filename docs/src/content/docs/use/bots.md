@@ -17,7 +17,7 @@ You can also ask Nod or any bot in chat, for example "Make me a bot called Penny
 
 ## Talk to a bot
 
-Open a bot in the sidebar and write in its chat. Its questions, approvals and answers stay in that chat. A bot can start [tasks](/use/tasks/) and [schedules](/use/schedules/) like Nod, and their results come back to its chat. A dot marks a chat with new messages.
+Open a bot in the sidebar and write in its chat. Its questions, approvals and answers stay in that chat. A bot can start [tasks](/use/tasks/) and [schedules](/use/schedules/) like Nod, and their results come back to its chat. Nod stays at the top of the sidebar, and the bot with the newest message moves up to sit just below it. A dot marks a chat with new messages.
 
 Bots don't hand work to each other. To ask a bot for something, write in its chat. `/clear` works in Nod's chat only.
 
