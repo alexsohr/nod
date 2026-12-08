@@ -370,7 +370,7 @@ export function BotNav({
           .join(', ')}
         onClick={chatLink('/')}
       >
-        <NodAvatar state={nodWorking ? 'working' : 'idle'} />
+        <NodAvatar state={nodWorking ? 'working' : 'idle'} paused={!nodWorking} />
         <span className="bot-meta">
           <span className="bot-name">Nod</span>
           <span className={`bot-sub${nodUnread ? ' bot-sub-unread' : ''}`}>
@@ -428,7 +428,12 @@ export function BotNav({
                       openMenu(bot, { x: box.left + 24, y: box.bottom });
                     }}
                   >
-                    <BotAvatar name={bot.name} avatar={bot.avatar} status={bot.status} />
+                    <BotAvatar
+                      name={bot.name}
+                      avatar={bot.avatar}
+                      status={bot.status}
+                      paused={bot.status === 'idle'}
+                    />
                     <span className="bot-meta">
                       <span className="bot-name">{bot.name}</span>
                       <span className={`bot-sub${isUnread ? ' bot-sub-unread' : ''}`}>

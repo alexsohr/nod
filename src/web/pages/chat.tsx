@@ -145,9 +145,9 @@ function Welcome() {
 }
 function WorkingAvatar({ chat }: { chat?: Bot }) {
   return chat ? (
-    <BotAvatar name={chat.name} avatar={chat.avatar} size="sm" state="thinking" />
+    <BotAvatar name={chat.name} avatar={chat.avatar} size="md" state="thinking" />
   ) : (
-    <NodAvatar size="sm" state="thinking" />
+    <NodAvatar size="md" state="thinking" />
   );
 }
 function Working({

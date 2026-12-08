@@ -118,7 +118,7 @@
   user-select: none;
 }
 .chat-page .thinking > .av {
-  margin: 2px;
+  margin: -2px 0;
 }
 .chat-page .message-arriving {
   animation: chat-message-arrive 260ms ease-out;
@@ -659,13 +659,6 @@ button.message-work:is(:hover, :focus-visible) {
 .chat-page .messages {
   gap: 12px;
   padding-block: 24px 32px;
-}
-.chat-page .messages:has(> .thinking:not([hidden]):last-child, > .task-line:last-child) {
-  padding-bottom: 4px;
-}
-.chat-page:has(.messages > .thinking:not([hidden]):last-child, .messages > .task-line:last-child)
-  .chat-bottom-fade:not([data-away]) {
-  height: 12px;
 }
 .unread-divider {
   display: flex;
