@@ -649,6 +649,30 @@ button.panel-row-head {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+.panel-row-icon {
+  flex: none;
+  color: var(--muted-foreground);
+}
+.instructions-dialog {
+  max-width: 520px;
+  padding: 24px;
+}
+.instructions-dialog form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 16px;
+}
+.instructions-dialog textarea {
+  min-height: 200px;
+  resize: vertical;
+}
+.instructions-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
 .panel-row-body {
   display: flex;
   flex-direction: column;

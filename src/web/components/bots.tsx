@@ -931,52 +931,96 @@ function NameField({ bot }: { bot: Bot }) {
   );
 }
 
-function InstructionsField({ bot }: { bot: Bot }) {
-  const [value, setValue] = useState(bot.instructions);
-  const saved = useRef(bot.instructions);
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const focused = useRef(false);
-  useEffect(() => {
-    if (!focused.current) {
-      setValue(bot.instructions);
-      saved.current = bot.instructions;
-    }
-  }, [bot.instructions]);
-  const latest = useRef(value);
-  function save(next: string) {
-    clearTimeout(timer.current);
-    timer.current = undefined;
-    if (next.trim() === saved.current.trim()) return;
-    saved.current = next;
-    void changeBot(bot.id, { instructions: next }).catch((cause) => toast(errorMessage(cause)));
-  }
-  useEffect(
-    () => () => {
-      if (timer.current) save(latest.current);
-    },
-    [],
-  );
+function InstructionsRow({ bot }: { bot: Bot }) {
+  const [editing, setEditing] = useState(false);
+  const text = bot.instructions.trim();
+  const words = text ? text.split(/\s+/u).length : 0;
+  const lines = text ? text.split(/\n+/u).length : 0;
+  const count = (n: number, unit: string) => `${n} ${unit}${n === 1 ? '' : 's'}`;
+  const summary = !words
+    ? 'None'
+    : lines > 1
+      ? `${count(lines, 'line')} · ${count(words, 'word')}`
+      : count(words, 'word');
   return (
-    <textarea
-      className="input"
-      value={value}
-      rows={3}
-      aria-label="Instructions"
-      placeholder="What should it always or never do?"
-      maxLength={botInstructionsLimit}
-      onFocus={() => (focused.current = true)}
-      onChange={(event) => {
-        const next = event.target.value;
-        setValue(next);
-        latest.current = next;
-        clearTimeout(timer.current);
-        timer.current = setTimeout(() => save(next), 700);
-      }}
-      onBlur={() => {
-        focused.current = false;
-        save(value);
-      }}
-    />
+    <>
+      <button
+        type="button"
+        className="panel-row-head"
+        aria-label="Edit instructions"
+        onClick={() => setEditing(true)}
+      >
+        <span>Instructions</span>
+        <span className="panel-row-value">{summary}</span>
+        <Pencil size={14} aria-hidden="true" className="panel-row-icon" />
+      </button>
+      {editing && <InstructionsDialog bot={bot} onClose={() => setEditing(false)} />}
+    </>
+  );
+}
+
+function InstructionsDialog({ bot, onClose }: { bot: Bot; onClose(): void }) {
+  const [value, setValue] = useState(bot.instructions);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const changed = value.trim() !== bot.instructions.trim();
+  async function save() {
+    if (!changed) return onClose();
+    setBusy(true);
+    setError('');
+    try {
+      await changeBot(bot.id, { instructions: value.trim() });
+      onClose();
+    } catch (cause) {
+      setError(errorMessage(cause));
+      setBusy(false);
+    }
+  }
+  return (
+    <Dialog open onOpenChange={(next) => !next && !busy && onClose()}>
+      <DialogContent className="instructions-dialog">
+        <DialogTitle>Instructions</DialogTitle>
+        <DialogDescription>
+          Tell {bot.name} what to always or never do. Instructions shape its answers but never
+          approve an action.
+        </DialogDescription>
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            void save();
+          }}
+        >
+          <textarea
+            className="input"
+            value={value}
+            rows={10}
+            autoFocus
+            aria-label="Instructions"
+            placeholder="Keep answers short. Always reply in English."
+            maxLength={botInstructionsLimit}
+            disabled={busy}
+            onChange={(event) => {
+              setValue(event.target.value);
+              setError('');
+            }}
+            onKeyDown={(event) => {
+              if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey)) return;
+              event.preventDefault();
+              void save();
+            }}
+          />
+          {error && <Notice kind="error">{error}</Notice>}
+          <div className="instructions-dialog-actions">
+            <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={busy || !changed}>
+              {busy ? 'Saving…' : 'Save'}
+            </Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -1161,12 +1205,7 @@ export function BotPanel({
                 </label>
               </div>
               <div className="panel-row">
-                <div className="panel-row-head panel-row-still">
-                  <span>Instructions</span>
-                </div>
-                <div className="panel-row-body">
-                  <InstructionsField key={bot.id} bot={bot} />
-                </div>
+                <InstructionsRow key={bot.id} bot={bot} />
               </div>
             </div>
             <PanelSchedules botId={bot.id} onNavigate={onNavigate} onClose={onClose} />
