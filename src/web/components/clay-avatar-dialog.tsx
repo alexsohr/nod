@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  clayCanWear,
   clayCanWearItem,
   clayFitAccessories,
   formatClayAvatar,
@@ -12,7 +13,7 @@ import {
   type ClayHeadAccessory,
 } from '../../shared/clay-avatar';
 import { botNameLimit } from '../../shared/bots';
-import { clayCanWear, clayColors, clayOptions, clayStyleOf, clayStyles } from '../lib/clay-avatar';
+import { clayColors, clayOptions, clayStyleOf, clayStyles } from '../lib/clay-avatar';
 import { ClayAvatar } from './clay-avatar';
 import { Button, Dialog, DialogContent, DialogTitle, Notice } from './ui';
 
@@ -129,7 +130,7 @@ export function ClayAvatarDialog({
     const color = pickRandom(clayColors).id as ClayColor;
     const character = pickRandom(characters).id as ClayCharacter;
     const next: ClayAvatarConfig = { color, character, ...bareAccessories };
-    if (clayCanWear(character) && accessories.length > 0 && Math.random() < 0.6) {
+    if (accessories.length > 0 && Math.random() < 0.6) {
       const picked = pickRandom(accessories);
       if (picked.key === 'head') next.head = picked.id as ClayHeadAccessory;
       else if (picked.key === 'face') next.face = picked.id as ClayFaceAccessory;

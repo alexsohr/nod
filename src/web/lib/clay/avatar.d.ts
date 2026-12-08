@@ -43,5 +43,4 @@ export function clayAvailable(): boolean;
 export const OPTIONS: ClayOptionGroup[];
 export const STYLES: Record<string, string>;
 export function styleOf(character: string): string;
-export function canWear(character: string): boolean;
 export const STATES: readonly ClayAvatarState[];

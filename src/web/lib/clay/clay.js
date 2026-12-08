@@ -84,7 +84,6 @@ float sdRoundCone(vec3 p, float r1, float r2, float h){
 float sdEll(vec3 p, vec3 r){ float k0 = length(p / r); float k1 = length(p / (r * r)); return k0 * (k0 - 1.0) / max(k1, 1e-4); }
 float sdBox(vec3 p, vec3 b, float r){ vec3 q = abs(p) - b; return length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0) - r; }
 float sdCyl(vec3 p, float r, float h, float rd){ vec2 d = abs(vec2(length(p.xz), p.y)) - vec2(r, h) + rd; return min(max(d.x, d.y), 0.0) + length(max(d, 0.0)) - rd; }
-float sdTorY(vec3 p, float R, float r){ return length(vec2(length(p.xz) - R, p.y)) - r; }
 float sdTorZ(vec3 p, float R, float r){ return length(vec2(length(p.xy) - R, p.z)) - r; }
 
 float sdRect(vec2 p, vec2 b){ vec2 d = abs(p) - b; return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0); }
@@ -103,7 +102,6 @@ float sdTri(vec2 p, float r){ const float k = 1.7320508; p.x = abs(p.x) - r; p.y
 // up. PIX is the shape, PIX_2 and PIX_3 the cells at least three and five
 // cubes deep, PIX_S the cells painted in the darker shade and PIX_L those
 // painted lighter.
-/*PIXELS*/
 const int[90] PIX = int[90](
   514, 886, 2047, 2047, 2047, 1022, 508, 136, 260, 0,
   32, 112, 248, 508, 1022, 2047, 2047, 2047, 990, 396,
@@ -154,7 +152,6 @@ const int[90] PIX_L = int[90](
   0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
   0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
   0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-/*END PIXELS*/
 const vec2 PIX_CELL = vec2(0.123, 0.134);
 int pixOf(int c){ return c == 14 ? 0 : (c >= 64 && c <= 71 ? c - 63 : -1); }
 ivec2 pixCell(vec2 xy){ return ivec2(floor(vec2(xy.x / PIX_CELL.x + 5.5, (xy.y + 0.62) / PIX_CELL.y))); }
@@ -189,7 +186,6 @@ float sdPix(int k, vec3 p){
 // means the cut is hollow. GEM_T is the facet's tone (above 0 paler, below 0
 // deeper). GEM_RANGE is each stone's facets: first, end of walls, end. GEM_K
 // is how soft its outline and its cuts are.
-/*GEMS*/
 const vec4[37] GEM_F = vec4[37](
   vec4(0.9833, -0.1821, 0.0000, 0.5455), vec4(0.9006, 0.4347, 0.0000, 0.4515), vec4(0.5547, 0.8321, 0.0000, 0.5602),
   vec4(-0.8599, 0.5105, 0.0000, 0.5358), vec4(-0.9785, -0.2060, 0.0000, 0.4996), vec4(0.0000, 0.0000, 1.0000, 0.3200),
@@ -214,7 +210,6 @@ const float[37] GEM_T = float[37](
   -1.00, 0.24, -1.00, 0.75, -0.73, 0.05, -1.00, -0.75, -1.00);
 const ivec3[2] GEM_RANGE = ivec3[2](ivec3(0, 5, 19), ivec3(19, 24, 37));
 const vec2[2] GEM_K = vec2[2](vec2(0.004, 0.004), vec2(0.004, 0.004));
-/*END GEMS*/
 float gemFacet(int i, vec3 p){
   vec4 f = GEM_F[i];
   float R = GEM_R[i];
@@ -288,13 +283,13 @@ vec3 toLocal(vec3 p){
 
 Kit kitFor(int c){
   Kit k = Kit(vec3(0.225, 0.13, 0.531), 0.38, vec2(0.72, 1.0), vec3(1.0, 0.0, 1.0), vec4(-0.10, 0.10, 0.62, 0.92), vec2(0.0, 0.545), vec3(0.40, 0.33, 0.2), vec2(0.615, 0.10), 0.0, vec2(0.0), 0.0);
-  if(c == 6){ k.eye = vec3(0.21, 0.07, 0.548); k.tilt = 0.0; k.hat = vec2(0.70, 1.22); k.slab.x = 1.0; k.flags.x = 1.0; }
+  if(c == 6){ k.eye = vec3(0.21, 0.07, 0.548); k.tilt = 0.0; k.slab.x = 1.0; k.flags.x = 1.0; }
   else if(c == 11){ k.eye = vec3(0.21, 0.11, 0.125); k.tilt = 0.0; k.hat = vec2(0.68, 1.0); k.slab = vec2(1.0, 0.125); k.box = vec3(0.55, 0.07, 0.05); k.ear = vec2(0.60, 0.05); }
-  else if(c == 12){ k.eye = vec3(0.16, 0.165, 0.412); k.tilt = 0.3; k.hat = vec2(0.74, 0.9); k.dome = vec4(-0.08, 0.26, 0.54, 0.85); k.ear = vec2(0.56, 0.0); k.flags.x = 1.0; }
-  else if(c == 13){ k.eye = vec3(0.14, 0.394, 0.225); k.tilt = 0.0; k.hat = vec2(0.76, 0.8); k.slab = vec2(1.0, 0.222); k.box = vec3(0.24, 0.02, 0.2); k.ear = vec2(0.44, 0.40); k.flags.x = 1.0; }
-  else if(c == 14){ k.eye = vec3(0.246, 0.117, 0.328); k.tilt = 0.0; k.hat = vec2(0.318, 0.72); k.ear = vec2(0.68, -0.15); k.slab = vec2(1.0, 0.323); k.box = vec3(0.646, 0.292, 0.03); k.flags.y = 1.0; }  // Pixel invader
+  else if(c == 12){ k.eye = vec3(0.16, 0.165, 0.412); k.tilt = 0.3; k.dome = vec4(-0.08, 0.26, 0.54, 0.85); k.flags.x = 1.0; }
+  else if(c == 13){ k.eye = vec3(0.14, 0.394, 0.225); k.tilt = 0.0; k.slab = vec2(1.0, 0.222); k.flags.x = 1.0; }
+  else if(c == 14){ k.eye = vec3(0.246, 0.117, 0.328); k.tilt = 0.0; k.slab = vec2(1.0, 0.323); k.flags.y = 1.0; }  // Pixel invader
   else if(c == 15){ k.eye = vec3(0.17, 0.06, 0.235); k.tilt = 0.0; k.hat = vec2(0.66, 0.6); k.slab = vec2(1.0, 0.23); k.box = vec3(0.26, 0.10, 0.13); k.ear = vec2(0.50, 0.17); }
-  else if(c == 17){ k.eye = vec3(0.26, 0.37, 0.40); k.tilt = 0.5; k.shape = vec3(1.28, 0.0, 1.2); k.hat = vec2(0.72, 0.85); k.dome = vec4(-0.30, 0.22, 0.57, 0.95); k.ear = vec2(0.50, 0.22); }
+  else if(c == 17){ k.eye = vec3(0.26, 0.37, 0.40); k.tilt = 0.5; k.shape = vec3(1.28, 0.0, 1.2); k.dome = vec4(-0.30, 0.22, 0.57, 0.95); k.ear = vec2(0.50, 0.22); }
   else if(c == 19){ k.eye = vec3(0.17, 0.06, 0.336); k.tilt = 0.46; k.hat = vec2(0.83, 0.6); k.dome = vec4(-0.40, 0.20, 0.375, 1.0); k.ear = vec2(0.34, 0.06); }
   else if(c == 77){ k.eye = vec3(0.20, -0.07, 0.35); k.tilt = 0.07; k.hat = vec2(0.46, 0.68); k.slab = vec2(1.0, 0.35); k.box = vec3(0.50, 0.14, 0.22); k.ear = vec2(0.73, -0.09); k.headX = 0.04; }
   else if(c == 60){ k.eye = vec3(0.225, 0.07, 0.531); k.hat = vec2(0.64, 1.0); k.dome = vec4(-0.30, 0.02, 0.62, 0.92); k.ear = vec2(0.615, 0.02); }  // Ghost
@@ -302,37 +297,35 @@ Kit kitFor(int c){
   else if(c == 26){ k.eye = vec3(0.20, 0.06, 0.50); k.hat = vec2(0.76, 0.44); k.dome = vec4(-0.06, -0.06, 0.55, 1.0); k.ear = vec2(0.55, 0.12); }
   else if(c == 28){ k.eye = vec3(0.20, -0.02, 0.56); k.tilt = 0.0; k.hat = vec2(0.664, 0.8); k.slab = vec2(1.0, 0.56); k.box = vec3(0.39, 0.39, 0.17); k.ear = vec2(0.585, 0.06); }
   else if(c == 29){ k.eye = vec3(0.215, 0.06, 0.554); k.tilt = 0.37; k.hat = vec2(0.58, 0.97); k.dome = vec4(-0.02, -0.02, 0.60, 1.0); k.ear = vec2(0.595, 0.0); }
-  else if(c == 32){ k.eye = vec3(0.19, -0.04, 0.38); k.tilt = 0.0; k.hat = vec2(0.444, 0.8); k.slab = vec2(1.0, 0.38); k.box = vec3(0.46, 0.26, 0.12); k.ear = vec2(0.605, 0.0); k.flags.x = 1.0; }
-  else if(c == 33){ k.eye = vec3(0.20, 0.04, 0.519); k.tilt = 0.37; k.hat = vec2(0.54, 0.90); k.dome = vec4(-0.02, -0.02, 0.56, 1.0); k.ear = vec2(0.56, 0.0); k.flags.x = 1.0; }
-  else if(c == 35){ k.eye = vec3(0.15, 0.17, 0.36); k.tilt = 0.0; k.hat = vec2(0.667, 0.62); k.slab = vec2(1.0, 0.36); k.box = vec3(0.37, 0.30, 0.06); k.ear = vec2(0.455, 0.26); k.flags.x = 1.0; }
-  else if(c == 38){ k.eye = vec3(0.18, 0.18, 0.105); k.tilt = 0.0; k.hat = vec2(0.645, 0.56); k.slab = vec2(1.0, 0.10); k.box = vec3(0.50, 0.05, 0.05); k.ear = vec2(0.56, 0.16); k.flags.x = 1.0; }
-  else if(c == 40){ k.eye = vec3(0.16, 0.35, 0.225); k.tilt = 0.0; k.hat = vec2(0.727, 0.62); k.slab = vec2(1.0, 0.22); k.box = vec3(0.32, 0.14, 0.08); k.ear = vec2(0.42, 0.35); k.flags.x = 1.0; }
-  else if(c == 41){ k.eye = vec3(0.12, 0.24, 0.155); k.tilt = 0.0; k.shape = vec3(1.0, 0.0, 0.9); k.hat = vec2(0.687, 0.62); k.slab = vec2(1.0, 0.15); k.box = vec3(0.37, 0.10, 0.05); k.ear = vec2(0.44, 0.24); k.flags.x = 1.0; }
-  else if(c == 44){ k.eye = vec3(0.18, 0.16, 0.466); k.tilt = 0.37; k.hat = vec2(0.64, 0.81); k.dome = vec4(0.14, 0.14, 0.50, 1.0); k.ear = vec2(0.50, 0.14); k.flags.x = 1.0; k.taper = -0.30; }
-  else if(c == 45){ k.eye = vec3(0.16, 0.24, 0.315); k.tilt = 0.0; k.hat = vec2(0.654, 0.7); k.slab = vec2(1.0, 0.31); k.box = vec3(0.275, 0.19, 0.12); k.ear = vec2(0.41, 0.24); k.flags.x = 1.0; k.taper = -0.12; }
+  else if(c == 32){ k.eye = vec3(0.19, -0.04, 0.38); k.tilt = 0.0; k.slab = vec2(1.0, 0.38); k.flags.x = 1.0; }
+  else if(c == 33){ k.eye = vec3(0.20, 0.04, 0.519); k.tilt = 0.37; k.dome = vec4(-0.02, -0.02, 0.56, 1.0); k.flags.x = 1.0; }
+  else if(c == 35){ k.eye = vec3(0.15, 0.17, 0.36); k.tilt = 0.0; k.slab = vec2(1.0, 0.36); k.flags.x = 1.0; }
+  else if(c == 38){ k.eye = vec3(0.18, 0.18, 0.105); k.tilt = 0.0; k.slab = vec2(1.0, 0.10); k.flags.x = 1.0; }
+  else if(c == 40){ k.eye = vec3(0.16, 0.35, 0.225); k.tilt = 0.0; k.slab = vec2(1.0, 0.22); k.flags.x = 1.0; }
+  else if(c == 41){ k.eye = vec3(0.12, 0.24, 0.155); k.tilt = 0.0; k.shape = vec3(1.0, 0.0, 0.9); k.slab = vec2(1.0, 0.15); k.flags.x = 1.0; }
+  else if(c == 44){ k.eye = vec3(0.18, 0.16, 0.466); k.tilt = 0.37; k.dome = vec4(0.14, 0.14, 0.50, 1.0); k.flags.x = 1.0; k.taper = -0.30; }
+  else if(c == 45){ k.eye = vec3(0.16, 0.24, 0.315); k.tilt = 0.0; k.slab = vec2(1.0, 0.31); k.flags.x = 1.0; k.taper = -0.12; }
   else if(c == 47){ k.shape = vec3(1.0, 0.0, 1.25); }
   else if(c == 48){ k.eye = vec3(0.18, 0.0, 0.225); k.tilt = 0.0; k.hat = vec2(0.60, 0.62); k.slab = vec2(1.0, 0.22); k.box = vec3(0.48, 0.13, 0.09); k.ear = vec2(0.60, 0.22); }
   else if(c == 49){ k.eye = vec3(0.19, 0.0, 0.225); k.tilt = 0.0; k.hat = vec2(0.66, 0.6); k.slab = vec2(1.0, 0.22); k.box = vec3(0.48, 0.13, 0.09); k.ear = vec2(0.66, -0.03); }
   else if(c == 62){ k.eye = vec3(0.16, 0.06, 0.27); k.tilt = 0.0; k.hat = vec2(0.62, 0.55); k.slab = vec2(1.0, 0.25); k.box = vec3(0.40, 0.13, 0.09); k.ear = vec2(0.58, 0.04); }
   else if(c == 74){ k.eye = vec3(0.18, 0.06, 0.35); k.tilt = 0.25; k.hat = vec2(0.40, 0.55); k.slab = vec2(1.0, 0.35); k.box = vec3(0.26, 0.02, 0.33); k.ear = vec2(0.70, 0.02); }
   else if(c == 50){ k.eye = vec3(0.18, 0.20, 0.225); k.tilt = 0.0; k.hat = vec2(0.636, 0.8); k.slab = vec2(1.0, 0.22); k.box = vec3(0.43, 0.13, 0.09); k.ear = vec2(0.52, 0.20); k.taper = -0.3; }
-  else if(c == 53){ k.eye = vec3(0.13, 0.31, 0.313); k.tilt = 0.39; k.shape = vec3(1.0, 0.0, 0.9); k.hat = vec2(0.62, 0.55); k.dome = vec4(-0.30, 0.28, 0.34, 1.0); k.ear = vec2(0.36, 0.28); k.taper = 0.33; }
-  else if(c == 63){ k.eye = vec3(0.19, -0.02, 0.606); k.tilt = 0.28; k.shape = vec3(1.0, 0.0, 0.9); k.hat = vec2(0.40, 0.80); k.dome = vec4(-0.02, -0.02, 0.70, 0.9); k.ear = vec2(0.70, -0.02); k.flags.x = 1.0; }  // UFO 2
-  else if(c == 64){ k.eye = vec3(0.246, 0.251, 0.328); k.tilt = 0.0; k.hat = vec2(0.72, 0.80); k.ear = vec2(0.68, 0.25); k.slab = vec2(1.0, 0.323); k.box = vec3(0.400, 0.292, 0.03); k.flags.y = 1.0; }  // Pixel heart
-  else if(c == 65){ k.eye = vec3(0.246, 0.117, 0.328); k.tilt = 0.0; k.hat = vec2(0.586, 0.80); k.ear = vec2(0.56, 0.117); k.slab = vec2(1.0, 0.323); k.box = vec3(0.523, 0.292, 0.03); k.flags.y = 1.0; }  // Pixel skull
-  else if(c == 66){ k.eye = vec3(0.246, 0.117, 0.205); k.tilt = 0.0; k.hat = vec2(0.318, 0.60); k.ear = vec2(0.56, 0.117); k.slab = vec2(1.0, 0.200); k.box = vec3(0.523, 0.292, 0.03); k.flags.y = 1.0; }  // Pixel cat
-  else if(c == 67){ k.eye = vec3(0.246, 0.117, 0.328); k.tilt = 0.0; k.hat = vec2(0.452, 0.62); k.ear = vec2(0.56, 0.117); k.slab = vec2(1.0, 0.323); k.box = vec3(0.646, 0.292, 0.03); k.flags.y = 1.0; }  // Pixel slime
-  else if(c == 68){ k.eye = vec3(0.123, 0.117, 0.205); k.tilt = 0.0; k.hat = vec2(0.72, 0.36); k.ear = vec2(0.31, 0.117); k.slab = vec2(1.0, 0.200); k.box = vec3(0.400, 0.170, 0.03); k.flags.y = 1.0; }  // Pixel rocket
-  else if(c == 69){ k.eye = vec3(0.123, 0.251, 0.205); k.tilt = 0.0; k.hat = vec2(0.72, 0.54); k.ear = vec2(0.31, 0.251); k.slab = vec2(1.0, 0.200); k.box = vec3(0.646, 0.170, 0.03); k.flags.y = 1.0; }  // Pixel cactus
-  else if(c == 70){ k.eye = vec3(0.246, 0.117, 0.205); k.tilt = 0.0; k.hat = vec2(0.72, 0.54); k.ear = vec2(0.44, 0.117); k.slab = vec2(1.0, 0.200); k.box = vec3(0.523, 0.292, 0.03); k.flags.y = 1.0; }  // Pixel potion
-  else if(c == 71){ k.eye = vec3(0.246, 0.117, 0.205); k.tilt = 0.0; k.hat = vec2(0.72, 0.36); k.ear = vec2(0.68, 0.251); k.slab = vec2(1.0, 0.200); k.box = vec3(0.400, 0.170, 0.03); k.flags.y = 1.0; }  // Pixel star
-  else if(c == 54){ k.eye = vec3(0.20, -0.17, 0.125); k.tilt = 0.0; k.hat = vec2(0.68, 1.0); k.slab = vec2(1.0, 0.125); k.box = vec3(0.55, 0.07, 0.05); k.ear = vec2(0.60, 0.05); k.flags.x = 1.0; }
-  else if(c == 55){ k.eye = vec3(0.243, 0.073, 0.461); k.tilt = 0.45; k.shape = vec3(1.0, 0.0, 0.9); k.hat = vec2(0.586, 0.9); k.dome = vec4(-0.152, 0.028, 0.558, 0.92); k.ear = vec2(0.56, 0.03); }
-  else if(c == 56){ k.eye = vec3(0.21, 0.06, 0.446); k.tilt = 0.42; k.hat = vec2(0.66, 0.84); k.dome = vec4(0.16, 0.16, 0.52, 0.96); k.ear = vec2(0.52, 0.14); }
-  /*GEM KITS*/
+  else if(c == 53){ k.eye = vec3(0.13, 0.31, 0.313); k.tilt = 0.39; k.shape = vec3(1.0, 0.0, 0.9); k.dome = vec4(-0.30, 0.28, 0.34, 1.0); k.ear = vec2(0.36, 0.28); k.taper = 0.33; }
+  else if(c == 63){ k.eye = vec3(0.19, -0.02, 0.606); k.tilt = 0.28; k.shape = vec3(1.0, 0.0, 0.9); k.dome = vec4(-0.02, -0.02, 0.70, 0.9); k.flags.x = 1.0; }  // UFO 2
+  else if(c == 64){ k.eye = vec3(0.246, 0.251, 0.328); k.tilt = 0.0; k.slab = vec2(1.0, 0.323); k.flags.y = 1.0; }  // Pixel heart
+  else if(c == 65){ k.eye = vec3(0.246, 0.117, 0.328); k.tilt = 0.0; k.slab = vec2(1.0, 0.323); k.flags.y = 1.0; }  // Pixel skull
+  else if(c == 66){ k.eye = vec3(0.246, 0.117, 0.205); k.tilt = 0.0; k.slab = vec2(1.0, 0.200); k.flags.y = 1.0; }  // Pixel cat
+  else if(c == 67){ k.eye = vec3(0.246, 0.117, 0.328); k.tilt = 0.0; k.slab = vec2(1.0, 0.323); k.flags.y = 1.0; }  // Pixel slime
+  else if(c == 68){ k.eye = vec3(0.123, 0.117, 0.205); k.tilt = 0.0; k.slab = vec2(1.0, 0.200); k.flags.y = 1.0; }  // Pixel rocket
+  else if(c == 69){ k.eye = vec3(0.123, 0.251, 0.205); k.tilt = 0.0; k.slab = vec2(1.0, 0.200); k.flags.y = 1.0; }  // Pixel cactus
+  else if(c == 70){ k.eye = vec3(0.246, 0.117, 0.205); k.tilt = 0.0; k.slab = vec2(1.0, 0.200); k.flags.y = 1.0; }  // Pixel potion
+  else if(c == 71){ k.eye = vec3(0.246, 0.117, 0.205); k.tilt = 0.0; k.slab = vec2(1.0, 0.200); k.flags.y = 1.0; }  // Pixel star
+  else if(c == 54){ k.eye = vec3(0.20, -0.17, 0.125); k.tilt = 0.0; k.slab = vec2(1.0, 0.125); k.flags.x = 1.0; }
+  else if(c == 55){ k.eye = vec3(0.243, 0.073, 0.461); k.tilt = 0.45; k.shape = vec3(1.0, 0.0, 0.9); k.dome = vec4(-0.152, 0.028, 0.558, 0.92); k.ear = vec2(0.56, 0.03); }
+  else if(c == 56){ k.eye = vec3(0.21, 0.06, 0.446); k.tilt = 0.42; k.dome = vec4(0.16, 0.16, 0.52, 0.96); k.ear = vec2(0.52, 0.14); }
   else if(c == 24){ k.eye = vec3(0.150, 0.080, 0.320); k.tilt = 0.0; k.shape = vec3(1.0, 0.0, 0.95); k.hat = vec2(0.79, 0.60); k.slab = vec2(1.0, 0.320); k.box = vec3(0.36, 0.10, 0.22); k.ear = vec2(0.50, 0.12); k.headX = -0.040; }  // Kite
   else if(c == 59){ k.eye = vec3(0.150, 0.080, 0.320); k.tilt = 0.0; k.shape = vec3(1.0, 0.0, 0.95); k.hat = vec2(0.79, 0.60); k.slab = vec2(1.0, 0.320); k.box = vec3(0.36, 0.10, 0.22); k.ear = vec2(0.50, 0.12); k.headX = -0.050; }  // Scoop
-  /*END GEM KITS*/
   return k;
 }
 
@@ -613,14 +606,12 @@ vec2 charExtra(int c, vec3 p, float w){
     r = U(r, vec2(min(upper, lower), 1.0));
   } else if(c == 32){
     r = U(r, vec2(sdBox(a - vec3(0.36, -0.58, 0.0), vec3(0.08, 0.03, 0.16) * w, 0.012), 1.0));  // feet
-    // Rabbit-ear aerial. It comes off under a hat, which needs the same spot.
-    if(uHead == 0 || uHead == 6){
-      vec3 t = vec3(loose(a.xy, vec2(0.0, 0.30), p.x < 0.0 ? -1.0 : 1.0, 1.2), a.z);
-      vec3 tip = vec3(0.03 + 0.21 * w, 0.30 + 0.30 * w, 0.0);
-      r = U(r, vec2(sdCap(t, vec3(0.03, 0.30, 0.0), tip, 0.02), 1.0));
-      r = U(r, vec2(length(t - tip) - 0.04 * w, 1.0));
-      r = U(r, vec2(sdEll(p - vec3(0.0, 0.31, 0.0), vec3(0.09, 0.04, 0.07) * w), 1.0));
-    }
+    // Rabbit-ear aerial.
+    vec3 t = vec3(loose(a.xy, vec2(0.0, 0.30), p.x < 0.0 ? -1.0 : 1.0, 1.2), a.z);
+    vec3 tip = vec3(0.03 + 0.21 * w, 0.30 + 0.30 * w, 0.0);
+    r = U(r, vec2(sdCap(t, vec3(0.03, 0.30, 0.0), tip, 0.02), 1.0));
+    r = U(r, vec2(length(t - tip) - 0.04 * w, 1.0));
+    r = U(r, vec2(sdEll(p - vec3(0.0, 0.31, 0.0), vec3(0.09, 0.04, 0.07) * w), 1.0));
   } else if(c == 33){
     r = U(r, vec2(sdCyl(p - vec3(0.0, -0.55, 0.0), 0.42 * w, 0.07, 0.03), 1.0));  // collar
     vec3 s = a - vec3(0.555, 0.0, 0.0);
@@ -648,8 +639,7 @@ vec2 charExtra(int c, vec3 p, float w){
     r = U(r, vec2(length(t - vec3(0.0, 0.42 + 0.13 * w, 0.0)) - 0.05 * w, 1.0));
     r = U(r, vec2(sdCyl(p - vec3(0.0, -0.30, 0.0), 0.20 * w, 0.035, 0.025), 1.0));
   } else if(c == 44){
-    // The stem it is spun by. It comes off under anything worn on the head.
-    if(uHead == 0) r = U(r, vec2(sdCyl(p - vec3(0.0, 0.68, 0.0), 0.055 * w, 0.07, 0.03), 1.0));
+    r = U(r, vec2(sdCyl(p - vec3(0.0, 0.68, 0.0), 0.055 * w, 0.07, 0.03), 1.0));  // the stem it is spun by
   } else if(c == 45){
     // One wheel, turned a little so its round side shows: a dark tyre around a
     // hub, held by a fork that runs up into the pod.

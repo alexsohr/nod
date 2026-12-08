@@ -7,7 +7,6 @@ export {
   OPTIONS as clayOptions,
   STYLES as clayStyles,
   styleOf as clayStyleOf,
-  canWear as clayCanWear,
   STATES as clayStates,
 } from './clay/avatar.js';
 export { COLORS as clayColors, roles as clayRoles } from './clay/palette.js';

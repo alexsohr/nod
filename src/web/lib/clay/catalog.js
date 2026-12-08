@@ -57,15 +57,12 @@ export const CHARACTERS = {
 };
 
 // The picker shows one style at a time. Robots are the ones with a screen for
-// a face. Creatures are the animals, and Clippy, who is alive too. Voxel are the ones
-// built from cubes. Discarded holds the ones set aside: it comes last. Every
-// other character is a shape.
+// a face. Creatures are the animals. Voxel are the ones built from cubes.
+// Discarded holds the ones set aside: it comes last. Every other character is
+// a shape.
 export const STYLES = { shapes: 'Shapes', robots: 'Robots', creatures: 'Creatures', voxel: 'Voxel', discarded: 'Discarded' };
 const IN_STYLE = { robots: ['robot', 'pet', 'phone', 'tv', 'computer', 'helmet', 'monitor', 'rover', 'handheld', 'top', 'unicycle', 'floppy-bot', 'ufo-2'], discarded: ['mushroom', 'floppy', 'crystal-kite', 'crystal-scoop-wide'], creatures: ['bear', 'dog', 'penguin-2', 'owl', 'duck', 'elephant', 'octopus', 'hedgehog'], voxel: ['invader', 'pixel-heart', 'pixel-skull', 'pixel-cat', 'pixel-slime', 'pixel-rocket', 'pixel-cactus', 'pixel-potion', 'pixel-star'] };
 export const styleOf = (character) => Object.keys(IN_STYLE).find((style) => IN_STYLE[style].includes(character)) || 'shapes';
-// Robots and voxel characters go bare: accessories are not offered for them
-// and they never wear one.
-export const canWear = (character) => !['robots', 'voxel'].includes(styleOf(character));
 
 export const HEAD = {
   none: 'None',

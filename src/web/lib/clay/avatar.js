@@ -21,10 +21,10 @@
 // Avatars are drawn with WebGL. Without it nothing is drawn: clayAvailable() says which.
 
 import { Rig, STATES, THINKING_VARIANTS, restPose, ticker } from './rig.js';
-import { CHARACTERS, STYLES, styleOf, canWear, HEAD, FACE, BODY } from './catalog.js';
+import { CHARACTERS, STYLES, styleOf, HEAD, FACE, BODY } from './catalog.js';
 import { createClay, clayAvailable } from './clay.js';
 
-export { STATES, THINKING_VARIANTS, STYLES, styleOf, canWear, clayAvailable };
+export { STATES, THINKING_VARIANTS, STYLES, styleOf, clayAvailable };
 
 const labels = (obj) => Object.entries(obj).map(([id, label]) => ({ id, label }));
 
