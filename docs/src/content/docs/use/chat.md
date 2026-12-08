@@ -242,7 +242,7 @@ Open the **Settings** page, then **Models** to choose the model Nod uses from yo
 
 ## Adjust the sidebar
 
-On a wide screen, drag the sidebar's right edge to make it wider or narrower. Drag it all the way to the left to shrink it to a narrow rail of avatars and icons, and drag the rail's edge to the right to open it again. Double-click the edge to return to the usual width. You can also Tab to the edge and use the arrow keys. Narrow screens use the navigation menu at the top.
+On a wide screen, drag the sidebar's right edge to make it wider or narrower. Drag it all the way to the left to shrink it to a narrow rail of avatars and icons, and drag the rail's edge to the right to open it again. In the rail, rest the pointer on an avatar to see its name and latest message. Double-click the edge to return to the usual width. You can also Tab to the edge and use the arrow keys. Narrow screens use the navigation menu at the top.
 
 ## Desktop shortcuts
 

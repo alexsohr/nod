@@ -16,6 +16,7 @@ const forcedHints = new Set<string>();
 
 export interface TooltipProps {
   content?: string;
+  detail?: string;
   shortcut?: string;
   side?: 'top' | 'right' | 'bottom' | 'left';
   delay?: number;
@@ -25,6 +26,7 @@ export interface TooltipProps {
 
 export function Tooltip({
   content,
+  detail,
   shortcut,
   side = 'top',
   delay = 100,
@@ -219,7 +221,7 @@ export function Tooltip({
       window.removeEventListener('resize', schedule);
       document.removeEventListener('scroll', schedule, true);
     };
-  }, [visible, content, shortcut, side, hide]);
+  }, [visible, content, detail, shortcut, side, hide]);
   const child = children as ReactElement<{ title?: string; 'aria-describedby'?: string }>;
   const description = [child.props['aria-describedby'], visible && content ? id : undefined]
     .filter(Boolean)
@@ -271,7 +273,7 @@ export function Tooltip({
             ref={panel}
             id={id}
             role="tooltip"
-            className="tooltip-surface tooltip"
+            className={detail === undefined ? 'tooltip-surface tooltip' : 'tooltip tooltip-card'}
             data-analytics-private
             style={{ visibility: 'hidden' }}
             onPointerEnter={(event) => {
@@ -284,7 +286,14 @@ export function Tooltip({
               leave();
             }}
           >
-            <span className="tooltip-label">{content}</span>
+            {detail === undefined ? (
+              <span className="tooltip-label">{content}</span>
+            ) : (
+              <>
+                <strong className="tooltip-card-title">{content}</strong>
+                {detail && <span className="tooltip-card-detail">{detail}</span>}
+              </>
+            )}
             {shortcut && <kbd>{shortcut}</kbd>}
           </div>,
           document.body,

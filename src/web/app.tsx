@@ -302,6 +302,7 @@ function Workspace({
               unread={(bot) => chatUnread(bot, chatCursors)}
               onNavigate={navigate}
               onSettings={() => navigate(lastSettings.current)}
+              rail={panelHidden}
             />
           }
           panelHidden={panelHidden}

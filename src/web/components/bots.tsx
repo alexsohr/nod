@@ -8,6 +8,7 @@ import {
   useState,
   type KeyboardEvent,
   type MouseEvent,
+  type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
@@ -16,12 +17,13 @@ import { botEmojis, botInstructionsLimit, botNameLimit } from '../../shared/bots
 import { defaultNodClayAvatar, parseClayAvatar, pickBotClayAvatar } from '../../shared/clay-avatar';
 import { api, errorMessage } from '../lib/api';
 import { botActivity, botLine, botPath, type Bot } from '../lib/bots';
-import { clayAvailable } from '../lib/clay-avatar';
+import { clayAvailable, clayRoles } from '../lib/clay-avatar';
 import { useDateFormat } from '../lib/date-format';
 import { scheduleDate, scheduleLabel } from '../lib/schedules';
 import { schedulesPath } from '../lib/schedule-reconciliation';
 import { usePageData } from '../hooks/use-page-data';
 import { ChevronRight, Pencil, Plus, Settings, X } from './icons';
+import { Tooltip } from './tooltip';
 import { NodModelName, BotModel } from './model-choices';
 import { NodAvatar, BotAvatar } from './bot-avatar';
 import { ClayAvatarDialog } from './clay-avatar-dialog';
@@ -177,6 +179,82 @@ function ContextMenu({
   );
 }
 
+function dotColor(avatar: string) {
+  const clay = avatar ? parseClayAvatar(avatar) : defaultNodClayAvatar;
+  return clay ? { ['--bot-dot' as string]: clayRoles(clay.color).base } : undefined;
+}
+
+function BotScroll({ children }: { children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  const thumb = useRef<HTMLDivElement>(null);
+  const update = useRef<(show: boolean) => void>(() => {});
+  useEffect(() => {
+    const scroller = box.current;
+    const bar = thumb.current;
+    if (!scroller || !bar) return;
+    let hide: number | undefined;
+    update.current = (show) => {
+      const { scrollTop, scrollHeight, clientHeight } = scroller;
+      const range = scrollHeight - clientHeight;
+      scroller.toggleAttribute('data-above', scrollTop > 1);
+      scroller.toggleAttribute('data-below', scrollTop < range - 1);
+      bar.hidden = range <= 1;
+      if (range <= 1) return;
+      const size = Math.max(24, (clientHeight * clientHeight) / scrollHeight);
+      bar.style.height = `${size}px`;
+      bar.style.transform = `translateY(${(scrollTop / range) * (clientHeight - size)}px)`;
+      if (!show) return;
+      bar.toggleAttribute('data-active', true);
+      window.clearTimeout(hide);
+      hide = window.setTimeout(() => bar.toggleAttribute('data-active', false), 900);
+    };
+    const scroll = () => update.current(true);
+    const observer = new ResizeObserver(() => update.current(false));
+    observer.observe(scroller);
+    if (scroller.firstElementChild) observer.observe(scroller.firstElementChild);
+    scroller.addEventListener('scroll', scroll, { passive: true });
+    update.current(false);
+    return () => {
+      window.clearTimeout(hide);
+      observer.disconnect();
+      scroller.removeEventListener('scroll', scroll);
+    };
+  }, []);
+  const drag = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const scroller = box.current;
+    if (!scroller || event.button !== 0) return;
+    event.preventDefault();
+    const bar = event.currentTarget;
+    bar.setPointerCapture(event.pointerId);
+    const startY = event.clientY;
+    const startTop = scroller.scrollTop;
+    const ratio =
+      (scroller.scrollHeight - scroller.clientHeight) /
+      Math.max(1, scroller.clientHeight - bar.offsetHeight);
+    bar.toggleAttribute('data-dragging', true);
+    const move = (next: PointerEvent) => {
+      scroller.scrollTop = startTop + (next.clientY - startY) * ratio;
+    };
+    const stop = () => {
+      bar.toggleAttribute('data-dragging', false);
+      bar.removeEventListener('pointermove', move);
+      bar.removeEventListener('pointerup', stop);
+      bar.removeEventListener('pointercancel', stop);
+    };
+    bar.addEventListener('pointermove', move);
+    bar.addEventListener('pointerup', stop);
+    bar.addEventListener('pointercancel', stop);
+  };
+  return (
+    <div className="bot-scroll">
+      <div ref={box} className="bot-scroller">
+        {children}
+      </div>
+      <div ref={thumb} className="bot-thumb" aria-hidden="true" hidden onPointerDown={drag} />
+    </div>
+  );
+}
+
 function EditBotDialog({ bot, onClose }: { bot: Bot; onClose(): void }) {
   const [open, setOpen] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -283,6 +361,7 @@ export function BotNav({
   unread,
   onNavigate,
   onSettings,
+  rail = false,
 }: {
   bots: Bot[];
   activity?: Activity[];
@@ -296,6 +375,7 @@ export function BotNav({
   unread(bot: Bot): boolean;
   onNavigate(path: string): void;
   onSettings(): void;
+  rail?: boolean;
 }) {
   const known = useRef<Set<string> | null>(null);
   const [fresh, setFresh] = useState<Set<string>>(new Set());
@@ -360,95 +440,120 @@ export function BotNav({
           <Plus size={16} aria-hidden="true" />
         </Button>
       </div>
-      <a
-        href="/"
-        className="bot-brand"
-        aria-current={mainActive ? 'page' : undefined}
-        aria-label={['Chat with Nod', nodWorking ? 'working' : null, nodUnread ? 'unread' : null]
-          .filter(Boolean)
-          .join(', ')}
-        onClick={chatLink('/')}
+      <Tooltip
+        content={rail ? 'Nod' : undefined}
+        detail={nodLine || 'Ask me anything'}
+        side="right"
+        delay={500}
       >
-        <NodAvatar state={nodWorking ? 'working' : 'idle'} paused={!nodWorking} />
-        <span className="bot-meta">
-          <span className="bot-name">Nod</span>
-          <span className={`bot-sub${nodUnread ? ' bot-sub-unread' : ''}`}>
-            {nodWorking ? (
-              <LiveLine
-                item={activity?.find((item) => !item.botId && !item.background)}
-                history={false}
-              />
-            ) : (
-              nodLine || 'Ask me anything'
-            )}
+        <a
+          href="/"
+          className="bot-brand"
+          aria-current={mainActive ? 'page' : undefined}
+          aria-label={['Chat with Nod', nodWorking ? 'working' : null, nodUnread ? 'unread' : null]
+            .filter(Boolean)
+            .join(', ')}
+          onClick={chatLink('/')}
+        >
+          <NodAvatar state={nodWorking ? 'working' : 'idle'} paused={!nodWorking} />
+          <span className="bot-meta">
+            <span className="bot-name">Nod</span>
+            <span className={`bot-sub${nodUnread ? ' bot-sub-unread' : ''}`}>
+              {nodWorking ? (
+                <LiveLine
+                  item={activity?.find((item) => !item.botId && !item.background)}
+                  history={false}
+                />
+              ) : (
+                nodLine || 'Ask me anything'
+              )}
+            </span>
           </span>
-        </span>
-        {nodUnread && <span className="bot-dot" aria-hidden="true" />}
-      </a>
+          {nodUnread && <span className="bot-dot" aria-hidden="true" style={dotColor('')} />}
+        </a>
+      </Tooltip>
       {bots.length > 0 && (
         <>
           <hr className="bot-divider" aria-hidden="true" />
-          <ul className="bot-list" ref={list}>
-            {bots.map((bot) => {
-              const active = bot.id === activeId;
-              const isUnread = !active && unread(bot);
-              const live = botActivity(activity, bot.id);
-              return (
-                <li
-                  key={bot.id}
-                  data-bot-id={bot.id}
-                  className={fresh.has(bot.id) ? 'bot-fresh' : ''}
-                >
-                  <a
-                    href={botPath(bot.id)}
-                    className="bot-item"
-                    aria-current={active ? 'page' : undefined}
-                    aria-label={[
-                      bot.name,
-                      bot.status === 'needs_you'
-                        ? 'needs you'
-                        : bot.status === 'working'
-                          ? 'working'
-                          : null,
-                      isUnread ? 'unread' : null,
-                    ]
-                      .filter(Boolean)
-                      .join(', ')}
-                    onClick={chatLink(botPath(bot.id))}
-                    onContextMenu={(event) => {
-                      event.preventDefault();
-                      openMenu(bot, { x: event.clientX, y: event.clientY });
-                    }}
-                    onKeyDown={(event: KeyboardEvent) => {
-                      if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10'))
-                        return;
-                      event.preventDefault();
-                      const box = event.currentTarget.getBoundingClientRect();
-                      openMenu(bot, { x: box.left + 24, y: box.bottom });
-                    }}
+          <BotScroll>
+            <ul className="bot-list" ref={list}>
+              {bots.map((bot) => {
+                const active = bot.id === activeId;
+                const isUnread = !active && unread(bot);
+                const live = botActivity(activity, bot.id);
+                return (
+                  <li
+                    key={bot.id}
+                    data-bot-id={bot.id}
+                    className={fresh.has(bot.id) ? 'bot-fresh' : ''}
                   >
-                    <BotAvatar
-                      name={bot.name}
-                      avatar={bot.avatar}
-                      status={bot.status}
-                      paused={bot.status === 'idle'}
-                    />
-                    <span className="bot-meta">
-                      <span className="bot-name">{bot.name}</span>
-                      <span className={`bot-sub${isUnread ? ' bot-sub-unread' : ''}`}>
-                        {bot.status === 'working' ? (
-                          <LiveLine item={live} history={false} />
-                        ) : (
-                          botLine(bot)
+                    <Tooltip
+                      content={rail ? bot.name : undefined}
+                      detail={botLine(bot)}
+                      side="right"
+                      delay={500}
+                    >
+                      <a
+                        href={botPath(bot.id)}
+                        className="bot-item"
+                        aria-current={active ? 'page' : undefined}
+                        aria-label={[
+                          bot.name,
+                          bot.status === 'needs_you'
+                            ? 'needs you'
+                            : bot.status === 'working'
+                              ? 'working'
+                              : null,
+                          isUnread ? 'unread' : null,
+                        ]
+                          .filter(Boolean)
+                          .join(', ')}
+                        onClick={chatLink(botPath(bot.id))}
+                        onContextMenu={(event) => {
+                          event.preventDefault();
+                          openMenu(bot, { x: event.clientX, y: event.clientY });
+                        }}
+                        onKeyDown={(event: KeyboardEvent) => {
+                          if (
+                            event.key !== 'ContextMenu' &&
+                            !(event.shiftKey && event.key === 'F10')
+                          )
+                            return;
+                          event.preventDefault();
+                          const box = event.currentTarget.getBoundingClientRect();
+                          openMenu(bot, { x: box.left + 24, y: box.bottom });
+                        }}
+                      >
+                        <BotAvatar
+                          name={bot.name}
+                          avatar={bot.avatar}
+                          status={bot.status}
+                          paused={bot.status === 'idle'}
+                        />
+                        <span className="bot-meta">
+                          <span className="bot-name">{bot.name}</span>
+                          <span className={`bot-sub${isUnread ? ' bot-sub-unread' : ''}`}>
+                            {bot.status === 'working' ? (
+                              <LiveLine item={live} history={false} />
+                            ) : (
+                              botLine(bot)
+                            )}
+                          </span>
+                        </span>
+                        {isUnread && (
+                          <span
+                            className="bot-dot"
+                            aria-label="Unread"
+                            style={dotColor(bot.avatar)}
+                          />
                         )}
-                      </span>
-                    </span>
-                    {isUnread && <span className="bot-dot" aria-label="Unread" />}
-                  </a>
-                </li>
-              );
-            })}
-          </ul>
+                      </a>
+                    </Tooltip>
+                  </li>
+                );
+              })}
+            </ul>
+          </BotScroll>
         </>
       )}
       <div className="bot-foot">
