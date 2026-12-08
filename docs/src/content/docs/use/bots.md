@@ -35,11 +35,11 @@ Your apps, Vault, rules and settings are shared: bots use them with the same [ap
 
 ## Change a bot
 
-Select the name at the top of a bot's chat to open its settings: avatar, name, model and instructions. Select **Instructions** to read and edit them in full. To change only its name and avatar, right-click it in the sidebar and select **Edit nod**. An avatar is an emoji, or an image you upload or generate. You can also ask Nod, for example "Rename Scout to Atlas" or "Tell Penny to keep answers short." A bot can change only its own settings. Instructions guide a bot. Only that bot and Nod see them, and they never approve an action.
+Select the name at the top of a bot's chat to open its settings: avatar, name, model and instructions. Select **Instructions** to read and edit them in full. To change only its name and avatar, right-click it in the sidebar and select **Edit nod**. An avatar is an emoji, or an image you upload or generate. You can also ask Nod or any bot in chat, for example "Rename Scout to Atlas" or "Tell Penny to keep answers short." Instructions guide a bot and never approve an action.
 
 ## Remove a bot
 
-Right-click it in the sidebar, select **Remove** and confirm. Removing stops its chat, tasks and commands, closes its browser window, and deletes its schedules, browser downloads and team note. Its files stay in the workspace, and the notes it saved stay in your [memory](/use/memory/) — you can remove them in **Settings > Memory** or ask Nod or another bot to forget them. If part of the clean-up fails, Nod retries it.
+Right-click it in the sidebar, select **Remove** and confirm, or ask Nod or any bot in chat — deleting a bot always asks you to confirm first. Removing stops its chat, tasks and commands, closes its browser window, and deletes its schedules, browser downloads and team note. Its files stay in the workspace, and the notes it saved stay in your [memory](/use/memory/) — you can remove them in **Settings > Memory** or ask Nod or another bot to forget them. If part of the clean-up fails, Nod retries it.
 
 ## What stays with Nod
 

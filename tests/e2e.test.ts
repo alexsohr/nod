@@ -628,72 +628,122 @@ test(
       ]);
     });
 
-    await t.test('a bot reads other chats but changes only its own', async () => {
-      const scout = (await nod.state()).bots.find(({ name }) => name === 'Scout')!;
-      const pip = await nod.api<{ id: string }>('POST', '/api/bots', { name: 'Quill', model });
-      await nod.api('PATCH', `/api/bots/${scout.id}`, { instructions: 'Scout private rule' });
-      const reply = async (text: string) => {
-        await nod.send(text, { botId: pip.id });
+    await t.test(
+      'a bot can manage other bots with confirmation, while chats and work stay isolated',
+      async () => {
+        const scout = (await nod.state()).bots.find(({ name }) => name === 'Scout')!;
+        const pip = await nod.api<{ id: string }>('POST', '/api/bots', { name: 'Quill', model });
+        await nod.api('PATCH', `/api/bots/${scout.id}`, { instructions: 'Scout private rule' });
+        const reply = async (text: string) => {
+          await nod.send(text, { botId: pip.id });
+          await nod.settle();
+          return (await chat(pip.id)).at(-1)!.text;
+        };
+        const answerPending = async (approved: boolean) => {
+          const [card] = await nod.query<{ id: string; confirmation_message_id: string }>(
+            "SELECT id,confirmation_message_id FROM approvals WHERE status='pending' ORDER BY created_at DESC LIMIT 1",
+          );
+          assert.ok(card);
+          const { threadId } = await nod.state();
+          await nod.api('POST', '/api/messages', {
+            text: approved ? 'Yes' : 'No',
+            threadId,
+            botId: pip.id,
+            clientMessageId: randomUUID(),
+            replyToMessageId: card.confirmation_message_id,
+            approvalAnswer: { approvalId: card.id, approved },
+          });
+          await nod.settle();
+        };
+        const listed = await reply('call: bot {"action":"list"}');
+        assert.match(listed, /Scout/);
+        assert.match(listed, /Scout private rule/);
+        await reply(`call: bot {"action":"update","id":"${scout.id}","name":"Atlas"}`);
+        assert.equal((await nod.state()).bots.find(({ id }) => id === scout.id)?.name, 'Scout');
+        await answerPending(true);
+        assert.equal((await nod.state()).bots.find(({ id }) => id === scout.id)?.name, 'Atlas');
+        await nod.api('PATCH', `/api/bots/${scout.id}`, { name: 'Scout' });
+
+        await reply('call: bot {"action":"create","name":"Mint","job":"budgets"}');
+        assert.equal(
+          (await nod.state()).bots.find(({ name }) => name === 'Mint'),
+          undefined,
+        );
+        await answerPending(true);
+        const mint = (await nod.state()).bots.find(({ name }) => name === 'Mint');
+        assert.ok(mint);
+
+        await reply(`call: bot {"action":"delete","id":"${mint.id}"}`);
+        assert.ok((await nod.state()).bots.find(({ id }) => id === mint.id));
+        await answerPending(false);
+        assert.ok((await nod.state()).bots.find(({ id }) => id === mint.id));
+
+        await reply(`call: bot {"action":"delete","id":"${mint.id}"}`);
+        assert.ok((await nod.state()).bots.find(({ id }) => id === mint.id));
+        await answerPending(true);
+        assert.equal(
+          (await nod.state()).bots.find(({ id }) => id === mint.id),
+          undefined,
+        );
+        await nod.until(
+          async () =>
+            (
+              await nod.query('SELECT 1 FROM bots WHERE id=$1 AND retired_at IS NOT NULL', [
+                mint.id,
+              ])
+            ).length > 0,
+        );
+
+        await nod.send('schedule: water the plants', { botId: scout.id });
         await nod.settle();
-        return (await chat(pip.id)).at(-1)!.text;
-      };
-      const listed = await reply('call: bot {"action":"list"}');
-      assert.match(listed, /Scout/);
-      assert.doesNotMatch(listed, /Scout private rule/);
-      assert.match(
-        await reply(`call: bot {"action":"update","id":"${scout.id}","name":"Hacked"}`),
-        /can change only itself/,
-      );
-      assert.equal((await nod.state()).bots.find(({ id }) => id === scout.id)?.name, 'Scout');
-      await nod.send('schedule: water the plants', { botId: scout.id });
-      await nod.settle();
-      const [water] = await nod.query<{ id: string }>(
-        "SELECT id FROM schedules WHERE title='water the plants'",
-      );
-      assert.ok(water);
-      assert.doesNotMatch(
-        await reply('call: nod {"action":"schedule_list","args":{}}'),
-        /water the plants/,
-      );
-      assert.match(
-        await reply(`call: nod {"action":"schedule_pause","args":{"id":"${water!.id}"}}`),
-        /belongs to another chat/,
-      );
-      await nod.send('schedule: water the plants', { botId: pip.id });
-      await nod.settle();
-      assert.deepEqual(
-        await nod.query(
-          "SELECT bot_id FROM schedules WHERE title='water the plants' ORDER BY created_at",
-        ),
-        [{ bot_id: scout.id }, { bot_id: pip.id }],
-      );
-      const nodMessage = (await nod.state()).messages.find(({ role }) => role === 'user')!;
-      assert.match(
-        await reply(`call: send_message {"text":"hi","replyToMessageId":"${nodMessage.id}"}`),
-        /belongs to another chat/,
-      );
-      assert.match(
-        await reply(`call: task {"action":"stop","id":"${randomUUID()}"}`),
-        /belongs to another chat/,
-      );
-      const saved = await nod.api<{ path: string }>('POST', '/api/memory/notes', {
-        area: 'about',
-        text: 'Lives in Barcelona.',
-      });
-      assert.match(
-        await reply('call: memory {"action":"memory_find","args":{"query":"Barcelona"}}'),
-        new RegExp(saved.path),
-      );
-      assert.match(
-        await reply(`call: memory {"action":"memory_forget","args":{"path":"${saved.path}"}}`),
-        /only your own notes/,
-      );
-      assert.ok(
-        (await nod.api<{ notes: Array<{ path: string }> }>('GET', '/api/memory')).notes.some(
-          (note) => note.path === saved.path,
-        ),
-      );
-    });
+        const [water] = await nod.query<{ id: string }>(
+          "SELECT id FROM schedules WHERE title='water the plants'",
+        );
+        assert.ok(water);
+        assert.doesNotMatch(
+          await reply('call: nod {"action":"schedule_list","args":{}}'),
+          /water the plants/,
+        );
+        assert.match(
+          await reply(`call: nod {"action":"schedule_pause","args":{"id":"${water!.id}"}}`),
+          /belongs to another chat/,
+        );
+        await nod.send('schedule: water the plants', { botId: pip.id });
+        await nod.settle();
+        assert.deepEqual(
+          await nod.query(
+            "SELECT bot_id FROM schedules WHERE title='water the plants' ORDER BY created_at",
+          ),
+          [{ bot_id: scout.id }, { bot_id: pip.id }],
+        );
+        const nodMessage = (await nod.state()).messages.find(({ role }) => role === 'user')!;
+        assert.match(
+          await reply(`call: send_message {"text":"hi","replyToMessageId":"${nodMessage.id}"}`),
+          /belongs to another chat/,
+        );
+        assert.match(
+          await reply(`call: task {"action":"stop","id":"${randomUUID()}"}`),
+          /belongs to another chat/,
+        );
+        const saved = await nod.api<{ path: string }>('POST', '/api/memory/notes', {
+          area: 'about',
+          text: 'Lives in Barcelona.',
+        });
+        assert.match(
+          await reply('call: memory {"action":"memory_find","args":{"query":"Barcelona"}}'),
+          new RegExp(saved.path),
+        );
+        assert.match(
+          await reply(`call: memory {"action":"memory_forget","args":{"path":"${saved.path}"}}`),
+          /only your own notes/,
+        );
+        assert.ok(
+          (await nod.api<{ notes: Array<{ path: string }> }>('GET', '/api/memory')).notes.some(
+            (note) => note.path === saved.path,
+          ),
+        );
+      },
+    );
 
     await t.test('removing a bot stops its chat and retires everything it left', async () => {
       const scout = (await nod.state()).bots.find(({ name }) => name === 'Scout')!;

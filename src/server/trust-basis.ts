@@ -98,6 +98,7 @@ const ownSettings = new Set([
   'NOD_model_select',
   'NOD_bot_create',
   'NOD_bot_update',
+  'NOD_bot_delete',
 ]);
 
 export type TrustBasisRejection =

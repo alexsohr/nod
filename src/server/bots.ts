@@ -54,6 +54,8 @@ export const botCreate = z
   })
   .strict();
 
+export const botDelete = z.object({ id: z.uuid() }).strict();
+
 type BotChange = z.infer<typeof botChange>;
 
 function failure(message: string, statusCode = 400, code?: string) {
@@ -375,5 +377,5 @@ export function createBots(options: {
     });
   }
 
-  return { list, get, create, update, work, retire, registerRoutes };
+  return { list, get, create, update, remove, work, retire, registerRoutes };
 }

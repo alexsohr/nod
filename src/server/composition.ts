@@ -183,7 +183,7 @@ import { connectedGmail } from '../shared/onboarding.ts';
 import { createPostgresObjectStore } from './object-storage.ts';
 import { loadPrivacyNoticeFile, registerPrivacyNotice } from './privacy.ts';
 import { createDocumentation } from './documentation.ts';
-import { initializeDatabase, pool } from './db.ts';
+import { cancellationTransaction, initializeDatabase, pool } from './db.ts';
 import { events, refresh } from './events.ts';
 import { createIntegrations } from './integrations.ts';
 import { createApprovalTargetVerifier } from './approval-targets.ts';
@@ -233,7 +233,7 @@ import {
 import type { VaultActivityReason } from '../shared/contracts.ts';
 import { createTriage, getPreferences } from './triage.ts';
 import { createTasks } from './tasks.ts';
-import { botAction, botChange, botCreate, createBots } from './bots.ts';
+import { botAction, botChange, botCreate, botDelete, createBots } from './bots.ts';
 import { createActivity, createActivityLine } from './activity.ts';
 import {
   checkedKeyStore,
@@ -1660,122 +1660,150 @@ async function initializeApplication(
         'NOD_schedule_create',
         'NOD_schedule_update',
       ].includes(action);
-      const botWrite = action.startsWith('NOD_bot_');
+      const botWrite = action === 'NOD_bot_create' || action === 'NOD_bot_update';
       const lockedWrite =
         action === 'NOD_limits_update' ||
         action === 'NOD_model_select' ||
         action.startsWith('NOD_memory_') ||
         action === 'NOD_notification_preferences_update';
-      const result = await (botWrite
-        ? withTurnLock(turnLock, async (client) => {
-            if (action === 'NOD_bot_create') {
-              const id = await bots.create(client, botCreate.parse(args));
+      const result = await (action === 'NOD_bot_delete'
+        ? cancellationTransaction(async (client) => {
+            const id = botDelete.parse(args).id;
+            const bot = await bots.get(client, id).catch(() => undefined);
+            if (!bot)
+              throw Object.assign(new Error('This bot was already removed.'), { notRun: true });
+            await client.query(
+              'SELECT 1 FROM schedules WHERE owner_id=$1 AND bot_id=$2 FOR UPDATE',
+              [ownerId, id],
+            );
+            const thread = await lockThread(client);
+            if (thread.id !== provenance.threadId)
+              throw Object.assign(new Error('The instruction conversation is no longer active.'), {
+                notRun: true,
+              });
+            return withTurnLock(
+              turnLock,
+              async (locked) => {
+                await bots.remove(locked, thread.id, id);
+                afterCommit(locked, refresh);
+                return { id, name: bot.name, deleted: true };
+              },
+              client,
+            );
+          }, pool)
+        : botWrite
+          ? withTurnLock(turnLock, async (client) => {
+              if (action === 'NOD_bot_create') {
+                const id = await bots.create(client, botCreate.parse(args));
+                afterCommit(client, refresh);
+                return { id, name: (await bots.get(client, id)).name };
+              }
+              const id = z.uuid().parse(args.id);
+              const { id: _id, ...change } = args;
+              await bots.update(client, id, botChange.parse(change));
               afterCommit(client, refresh);
-              return { id, name: (await bots.get(client, id)).name };
-            }
-            const id = z.uuid().parse(args.id);
-            const { id: _id, ...change } = args;
-            await bots.update(client, id, botChange.parse(change));
-            afterCommit(client, refresh);
-            const { avatar: _avatar, ...updated } = await bots.get(client, id);
-            return updated;
-          })
-        : action === 'NOD_browser'
-          ? replayBrowserStep(args, provenance)
-          : action === 'NOD_vault_allow'
-            ? vaultAccess.allow(args)
-            : action === 'NOD_bug_report_send'
-              ? readyDrafts().sendDraft(
-                  String(args.draftId),
-                  null,
-                  () => provenance.signal?.aborted === true,
-                )
-              : action === 'NOD_limits_update'
-                ? withTurnLock(turnLock, (client) => ledger.setLimits(args, 'agent', client))
-                : scheduleWrite
-                  ? transaction(
-                      async (client) => {
-                        if ((await lockThread(client)).id !== provenance.threadId)
-                          throw Object.assign(
-                            new Error('The instruction conversation is no longer active.'),
-                            { notRun: true },
-                          );
-                        return withTurnLock(
-                          turnLock,
-                          (locked) =>
-                            personal.manage(action.slice('NOD_'.length), args, provenance, {
-                              client: locked,
-                            }),
-                          client,
-                        );
-                      },
-                      pool,
-                      provenance.signal,
-                    )
-                  : lockedWrite
-                    ? withTurnLock(turnLock, (client) =>
-                        personal.manage(action.slice('NOD_'.length), args, provenance, {
-                          client,
-                          ...(provenance.details?.currentNotificationRule === undefined
-                            ? {}
-                            : {
-                                expectedNotificationRule: String(
-                                  provenance.details.currentNotificationRule,
-                                ),
+              const { avatar: _avatar, ...updated } = await bots.get(client, id);
+              return updated;
+            })
+          : action === 'NOD_browser'
+            ? replayBrowserStep(args, provenance)
+            : action === 'NOD_vault_allow'
+              ? vaultAccess.allow(args)
+              : action === 'NOD_bug_report_send'
+                ? readyDrafts().sendDraft(
+                    String(args.draftId),
+                    null,
+                    () => provenance.signal?.aborted === true,
+                  )
+                : action === 'NOD_limits_update'
+                  ? withTurnLock(turnLock, (client) => ledger.setLimits(args, 'agent', client))
+                  : scheduleWrite
+                    ? transaction(
+                        async (client) => {
+                          if ((await lockThread(client)).id !== provenance.threadId)
+                            throw Object.assign(
+                              new Error('The instruction conversation is no longer active.'),
+                              { notRun: true },
+                            );
+                          return withTurnLock(
+                            turnLock,
+                            (locked) =>
+                              personal.manage(action.slice('NOD_'.length), args, provenance, {
+                                client: locked,
                               }),
-                          ...(provenance.details?.currentRules === undefined
-                            ? {}
-                            : { expectedRules: String(provenance.details.currentRules) }),
-                        }),
+                            client,
+                          );
+                        },
+                        pool,
+                        provenance.signal,
                       )
-                    : action.startsWith('NOD_')
-                      ? personal.manage(action.slice('NOD_'.length), args, provenance)
-                      : (async () => {
-                          integrations.serviceWait('action', action);
-                          const turn = { threadId: provenance.threadId, turnId: provenance.turnId };
-                          const { verifiedBinding, validateCalendar } =
-                            await approvalTargets.verifyConfirmedTarget(action, args, provenance);
-                          const ready = hasWorkspaceFiles(args)
-                            ? await integrations
-                                .prepare(ownerId, action, args, turn, provenance.signal)
-                                .catch((error: unknown) => {
-                                  throw Object.assign(
-                                    error instanceof Error ? error : new Error(String(error)),
-                                    { notRun: true },
+                    : lockedWrite
+                      ? withTurnLock(turnLock, (client) =>
+                          personal.manage(action.slice('NOD_'.length), args, provenance, {
+                            client,
+                            ...(provenance.details?.currentNotificationRule === undefined
+                              ? {}
+                              : {
+                                  expectedNotificationRule: String(
+                                    provenance.details.currentNotificationRule,
+                                  ),
+                                }),
+                            ...(provenance.details?.currentRules === undefined
+                              ? {}
+                              : { expectedRules: String(provenance.details.currentRules) }),
+                          }),
+                        )
+                      : action.startsWith('NOD_')
+                        ? personal.manage(action.slice('NOD_'.length), args, provenance)
+                        : (async () => {
+                            integrations.serviceWait('action', action);
+                            const turn = {
+                              threadId: provenance.threadId,
+                              turnId: provenance.turnId,
+                            };
+                            const { verifiedBinding, validateCalendar } =
+                              await approvalTargets.verifyConfirmedTarget(action, args, provenance);
+                            const ready = hasWorkspaceFiles(args)
+                              ? await integrations
+                                  .prepare(ownerId, action, args, turn, provenance.signal)
+                                  .catch((error: unknown) => {
+                                    throw Object.assign(
+                                      error instanceof Error ? error : new Error(String(error)),
+                                      { notRun: true },
+                                    );
+                                  })
+                              : args;
+                            const result = await integrations.executeApproved(
+                              ownerId,
+                              action,
+                              ready,
+                              turn,
+                              provenance.signal,
+                              verifiedBinding,
+                              validateCalendar,
+                            );
+                            await ledger.action(
+                              provenance.turnId,
+                              action,
+                              provenance.basis ?? { kind: 'approved' },
+                              actionTarget(action, args, provenance.details),
+                              objectIds(result),
+                            );
+                            return privateEmailResult(
+                              (
+                                await saveIntegrationFiles(result, async (file) => {
+                                  const name = `${randomUUID()}-${basename(file.name)}`;
+                                  await workspace.writeArtifact(
+                                    provenance.threadId,
+                                    name,
+                                    file.bytes,
                                   );
+                                  return name;
                                 })
-                            : args;
-                          const result = await integrations.executeApproved(
-                            ownerId,
-                            action,
-                            ready,
-                            turn,
-                            provenance.signal,
-                            verifiedBinding,
-                            validateCalendar,
-                          );
-                          await ledger.action(
-                            provenance.turnId,
-                            action,
-                            provenance.basis ?? { kind: 'approved' },
-                            actionTarget(action, args, provenance.details),
-                            objectIds(result),
-                          );
-                          return privateEmailResult(
-                            (
-                              await saveIntegrationFiles(result, async (file) => {
-                                const name = `${randomUUID()}-${basename(file.name)}`;
-                                await workspace.writeArtifact(
-                                  provenance.threadId,
-                                  name,
-                                  file.bytes,
-                                );
-                                return name;
-                              })
-                            ).value,
-                            mailCheck,
-                          );
-                        })());
+                              ).value,
+                              mailCheck,
+                            );
+                          })());
       if (action.startsWith('NOD_') && action !== 'NOD_vault_allow')
         await ledger.action(
           provenance.turnId,
@@ -1797,6 +1825,8 @@ async function initializeApplication(
       else if (action === 'NOD_bot_create') botCreate.parse(args);
       else if (action === 'NOD_bot_update')
         await bots.get(client ?? pool, botAction.parse(args).id);
+      else if (action === 'NOD_bot_delete')
+        await bots.get(client ?? pool, botDelete.parse(args).id);
       else if (action.startsWith('NOD_')) {
         if (
           ['NOD_schedule_update', 'NOD_schedule_pause', 'NOD_schedule_cancel'].includes(action) &&
@@ -2571,23 +2601,15 @@ async function initializeApplication(
         return async (turn, action, args, input) => {
           const { admit, signal, ...provenance } = input;
           if (action === 'bot_list') {
-            const caller = turn.chat ?? null;
             const view = adapters.models?.view();
             const team = {
               bots: await (async () => {
                 const [owned, live] = await Promise.all([bots.work(), activity.current()]);
                 return (await bots.list()).map(
-                  ({
-                    avatar: _avatar,
-                    latestReply: _latest,
-                    lastMessage: _last,
-                    instructions,
-                    ...bot
-                  }) => {
+                  ({ avatar: _avatar, latestReply: _latest, lastMessage: _last, ...bot }) => {
                     const now = live.find((item) => item.botId === bot.id && !item.background);
                     return {
                       ...bot,
-                      ...(!caller || caller === bot.id ? { instructions } : {}),
                       now: now?.step ?? now?.title ?? null,
                       note: `team/${bot.id}.md`,
                       ...owned(bot.id),
@@ -2614,10 +2636,6 @@ async function initializeApplication(
           if (action === 'bot_create' || action === 'bot_update') {
             const update = action === 'bot_update' ? botAction.parse(args) : undefined;
             const caller = turn.chat ?? null;
-            if (update && caller && update.id !== caller)
-              throw new Error(
-                'A bot can change only itself. Ask Nod, or change the bot in its settings.',
-              );
             const target = update ?? botCreate.parse(args);
             const botName = update ? (await bots.get(pool, update.id)).name : undefined;
             const verdict = await trust.check(
@@ -2626,7 +2644,9 @@ async function initializeApplication(
               {
                 ...target,
                 ...(botName ? { botName } : {}),
-                ...(update && caller ? { askedIn: `${botName}'s own chat` } : {}),
+                ...(update && caller && update.id === caller
+                  ? { askedIn: `${botName}'s own chat` }
+                  : {}),
               },
               signal,
             );
@@ -2639,6 +2659,20 @@ async function initializeApplication(
               details: {
                 ...(botName ? { botName } : {}),
                 ...(verdict.confirm ? { reason: verdict.reason } : {}),
+              },
+            });
+          }
+          if (action === 'bot_delete') {
+            const target = botDelete.parse(args);
+            const botName = (await bots.get(pool, target.id)).name;
+            return approvals.request(turn, 'NOD_bot_delete', target, {
+              ...provenance,
+              signal,
+              allowed: false,
+              admit,
+              details: {
+                botName,
+                reason: 'Deleting a bot always requires the owner to confirm first.',
               },
             });
           }

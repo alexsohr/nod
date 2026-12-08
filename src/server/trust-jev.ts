@@ -46,6 +46,7 @@ const settings = new Set([
   'NOD_model_select',
   'NOD_bot_create',
   'NOD_bot_update',
+  'NOD_bot_delete',
 ]);
 const signIns = new Set(['NOD_sign_in', 'NOD_vault_allow']);
 const grants = {

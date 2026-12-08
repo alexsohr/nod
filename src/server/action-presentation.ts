@@ -40,6 +40,7 @@ const nodActions: Array<[string, string]> = [
   ['NOD_model_select', 'Change the model'],
   ['NOD_bot_create', 'Create a bot'],
   ['NOD_bot_update', 'Change a bot'],
+  ['NOD_bot_delete', 'Delete a bot'],
   ['NOD_notification_preferences_update', 'Change Nod settings'],
   ['NOD_schedule_pause', 'Pause a schedule'],
   ['NOD_schedule_cancel', 'Pause a schedule'],
