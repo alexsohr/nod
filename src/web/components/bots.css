@@ -194,10 +194,10 @@
 }
 .bot-dot {
   flex: none;
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
-  background: var(--accent);
+  background: var(--bot-dot, var(--accent));
   animation: bot-pop 220ms var(--ease-enter);
 }
 .bot-top {
@@ -1363,7 +1363,7 @@ button.panel-row-head {
 .clay-dialog-form {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
-  height: min(680px, calc(100dvh - 48px));
+  height: min(720px, calc(100dvh - 48px));
 }
 
 .clay-dialog-head {
@@ -1571,7 +1571,7 @@ button.panel-row-head {
 .clay-tiles {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 8px;
+  gap: 4px;
 }
 
 .clay-tile {

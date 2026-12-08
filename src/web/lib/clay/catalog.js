@@ -4,13 +4,13 @@
 export const CHARACTERS = {
   // Placed by hand at the front of the picker
   blob: 'Blob',
+  diamond: 'Diamond',
+  pill: 'Pill',
   bolt: 'Lightning bolt',
   star: 'Star',
   ghost: 'Ghost',
   drop: 'Raindrop',
-  pebbles: 'Pebble stack',
   cube: 'Cube',
-  parallelogram: 'Parallelogram',
   sphere: 'Sphere',
   clover: 'Clover',
   hexagon: 'Hexagon',
@@ -22,29 +22,25 @@ export const CHARACTERS = {
   'ufo-2': 'UFO',
   helmet: 'Astronaut helmet',
   // Creatures
+  owl: 'Owl',
+  'penguin-2': 'Penguin',
+  hedgehog: 'Hedgehog',
   bear: 'Bear',
   dog: 'Dog',
-  frog: 'Frog',
-  'penguin-2': 'Penguin',
   duck: 'Rubber duck',
   mushroom: 'Mushroom',
   // Objects
   floppy: 'Floppy disk',
-  owl: 'Owl',
   elephant: 'Elephant',
   octopus: 'Octopus',
-  hedgehog: 'Hedgehog',
   phone: 'Brick phone',
   tv: 'Television',
-  bulb: 'Light bulb',
   monitor: 'Monitor',
-  boombox: 'Boombox',
   handheld: 'Handheld console',
   top: 'Spinning top',
   unicycle: 'Unicycle bot',
   'floppy-bot': 'Floppy disk',
   cloud: 'Cloud',
-  clippy: 'Clippy',
   // Two cuts of crystal
   'crystal-kite': 'Crystal: Kite',
   'crystal-scoop-wide': 'Crystal: Scoop',
@@ -65,7 +61,7 @@ export const CHARACTERS = {
 // built from cubes. Discarded holds the ones set aside: it comes last. Every
 // other character is a shape.
 export const STYLES = { shapes: 'Shapes', robots: 'Robots', creatures: 'Creatures', voxel: 'Voxel', discarded: 'Discarded' };
-const IN_STYLE = { robots: ['robot', 'pet', 'phone', 'tv', 'computer', 'helmet', 'bulb', 'monitor', 'boombox', 'rover', 'handheld', 'top', 'unicycle', 'floppy-bot', 'ufo-2'], discarded: ['mushroom', 'floppy', 'crystal-kite', 'crystal-scoop-wide'], creatures: ['bear', 'dog', 'frog', 'penguin-2', 'owl', 'duck', 'elephant', 'octopus', 'hedgehog', 'clippy'], voxel: ['invader', 'pixel-heart', 'pixel-skull', 'pixel-cat', 'pixel-slime', 'pixel-rocket', 'pixel-cactus', 'pixel-potion', 'pixel-star'] };
+const IN_STYLE = { robots: ['robot', 'pet', 'phone', 'tv', 'computer', 'helmet', 'monitor', 'rover', 'handheld', 'top', 'unicycle', 'floppy-bot', 'ufo-2'], discarded: ['mushroom', 'floppy', 'crystal-kite', 'crystal-scoop-wide'], creatures: ['bear', 'dog', 'penguin-2', 'owl', 'duck', 'elephant', 'octopus', 'hedgehog'], voxel: ['invader', 'pixel-heart', 'pixel-skull', 'pixel-cat', 'pixel-slime', 'pixel-rocket', 'pixel-cactus', 'pixel-potion', 'pixel-star'] };
 export const styleOf = (character) => Object.keys(IN_STYLE).find((style) => IN_STYLE[style].includes(character)) || 'shapes';
 // Robots and voxel characters go bare: accessories are not offered for them
 // and they never wear one.
@@ -76,18 +72,15 @@ export const HEAD = {
   cap: 'Cap',
   beanie: 'Beanie',
   headband: 'Headband',
-  bandana: 'Bandana',
   headphones: 'Headphones',
   pencil: 'Pencil',
 };
 
 export const FACE = {
   none: 'None',
-  glasses: 'Glasses',
   goggles: 'Goggles',
   shades: 'Shades',
   cateye: 'Cat-eye',
-  diamond: 'Diamonds',
 };
 
 export const BODY = {

@@ -11,9 +11,9 @@ const MORPH = 0.24;
 
 // Characters and pieces carry fixed numbers that the shader branches
 // on, so removing an option never renumbers the others.
-const CHAR = { blob: 0, bear: 2, dog: 4, frog: 5, robot: 6, floppy: 11, pet: 12, phone: 13, invader: 14, star: 15, duck: 17, mushroom: 19, cloud: 21, bolt: 22, 'crystal-kite': 24, drop: 26, cube: 28, sphere: 29, tv: 32, helmet: 33, computer: 35, bulb: 36, monitor: 38, boombox: 39, rover: 40, handheld: 41, top: 44, unicycle: 45, owl: 47, clover: 48, hexagon: 49, triangle: 50, 'penguin-2': 53, 'floppy-bot': 54, elephant: 55, octopus: 56, hedgehog: 58, 'crystal-scoop-wide': 59, ghost: 60, pebbles: 62, 'ufo-2': 63, 'pixel-heart': 64, 'pixel-skull': 65, 'pixel-cat': 66, 'pixel-slime': 67, 'pixel-rocket': 68, 'pixel-cactus': 69, 'pixel-potion': 70, 'pixel-star': 71, parallelogram: 72, clippy: 73 };
-const HEAD = { none: 0, cap: 1, beanie: 2, headphones: 6, headband: 9, pencil: 10, bandana: 12 };
-const FACE = { none: 0, glasses: 1, shades: 2, goggles: 10, diamond: 13, cateye: 14 };
+const CHAR = { blob: 0, bear: 2, dog: 4, robot: 6, floppy: 11, pet: 12, phone: 13, invader: 14, star: 15, duck: 17, mushroom: 19, cloud: 77, bolt: 22, 'crystal-kite': 24, drop: 26, cube: 28, sphere: 29, tv: 32, helmet: 33, computer: 35, monitor: 38, rover: 40, handheld: 41, top: 44, unicycle: 45, owl: 47, clover: 48, hexagon: 49, triangle: 50, diamond: 62, pill: 74, 'penguin-2': 53, 'floppy-bot': 54, elephant: 55, octopus: 56, hedgehog: 58, 'crystal-scoop-wide': 59, ghost: 60, 'ufo-2': 63, 'pixel-heart': 64, 'pixel-skull': 65, 'pixel-cat': 66, 'pixel-slime': 67, 'pixel-rocket': 68, 'pixel-cactus': 69, 'pixel-potion': 70, 'pixel-star': 71 };
+const HEAD = { none: 0, cap: 1, beanie: 2, headphones: 6, headband: 9, pencil: 10 };
+const FACE = { none: 0, shades: 2, goggles: 10, cateye: 14 };
 const BODY = { none: 0, bowtie: 1 };
 
 const VERT = `#version 300 es
@@ -40,6 +40,9 @@ uniform float uMood, uEyeScale;
 uniform vec2 uSway;            // loose parts: trailing swing, outward splay (radians)
 uniform float uGround;
 uniform float uGhost;            // how far the character fades, leaving only what it wears (accessory tiles)
+uniform int uLoop;               // always 0: loops that test the whole scene end on it, so the GPU compiler cannot paste them out in full
+uniform int uProbe;              // 1: each pixel tests one probe point against the bare body
+uniform float uFit[6];           // measured body points, each as a fraction of its search range
 
 // Per-character fitting data, blended while one character morphs into another.
 struct Kit {
@@ -51,14 +54,11 @@ struct Kit {
   vec3 box;               // flat-fronted bodies in plan: half width, half depth, corner radius
   vec2 ear;               // half width and height where headphones sit
   float headX;            // sideways offset of the face and hat, for bodies that are not symmetric
-  vec3 flags;             // eyes on a dark screen, square eyes, frog
+  vec2 flags;             // eyes on a dark screen, square eyes
   float taper;            // how much the body widens per unit of height below the eyes (negative: narrows)
-  float lean;             // how far the body slides sideways per unit of height, for one that leans
 };
 float gPx; vec3 gEye; float gEyeTilt; vec2 gHat; vec3 gEyeShape; vec4 gDome; vec2 gSlab; vec3 gBox; vec2 gEar; float gHeadX;
-float gVisor; float gSquare; float gFrog; int gGem; float gTaper; float gLean;
-// Where the middle of the body is at a given height: off to one side on a body that leans.
-float midX(float y){ return gHeadX + gLean * (y + 0.06); }
+float gVisor; float gSquare; int gGem; float gTaper; vec2 gTie; vec2 gPhones; vec2 gTop;
 
 mat2 rot(float a){ float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
 float smin(float a, float b, float k){ float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0); return mix(b, a, h) - k * h * (1.0 - h); }
@@ -90,6 +90,8 @@ float sdTorZ(vec3 p, float R, float r){ return length(vec2(length(p.xy) - R, p.z
 float sdRect(vec2 p, vec2 b){ vec2 d = abs(p) - b; return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0); }
 // A regular hexagon with flat top and bottom; r is the distance from the centre to a flat side.
 float sdHex(vec2 p, float r){ const vec3 k = vec3(-0.8660254, 0.5, 0.5773503); p = abs(p); p -= 2.0 * min(dot(k.xy, p), 0.0) * k.xy; p -= vec2(clamp(p.x, -k.z * r, k.z * r), r); return length(p) * sign(p.y); }
+float sdRhombus(vec2 p, vec2 b){ p = abs(p); float h = clamp(((b.x - 2.0 * p.x) * b.x - (b.y - 2.0 * p.y) * b.y) / dot(b, b), -1.0, 1.0); float d = length(p - 0.5 * b * vec2(1.0 - h, 1.0 + h)); return d * sign(p.x * b.y + p.y * b.x - b.x * b.y); }
+float puff(float r, float z){ vec2 w = vec2(r, abs(z) - 0.10 - 0.06 * clamp(-r / 0.35, 0.0, 1.0)); return min(max(w.x, w.y), 0.0) + length(max(w, 0.0)) - 0.09; }
 // An equilateral triangle pointing up, with sides of length 2r, centred on its centroid.
 float sdTri(vec2 p, float r){ const float k = 1.7320508; p.x = abs(p.x) - r; p.y = p.y + r / k; if(p.x + k * p.y > 0.0) p = vec2(p.x - k * p.y, -k * p.x - p.y) / 2.0; p.x -= clamp(p.x, -2.0 * r, 0.0); return -length(p) * sign(p.y); }
 
@@ -285,9 +287,8 @@ vec3 toLocal(vec3 p){
 }
 
 Kit kitFor(int c){
-  Kit k = Kit(vec3(0.225, 0.13, 0.531), 0.38, vec2(0.72, 1.0), vec3(1.0, 0.0, 1.0), vec4(-0.10, 0.10, 0.62, 0.92), vec2(0.0, 0.545), vec3(0.40, 0.33, 0.2), vec2(0.615, 0.10), 0.0, vec3(0.0), 0.0, 0.0);
-  if(c == 5){ k.eye = vec3(0.32, 0.44, 0.465); k.tilt = 0.25; k.shape = vec3(1.0, 0.0, 1.25); k.hat = vec2(0.58, 0.55); k.dome = vec4(-0.14, -0.04, 0.62, 0.92); k.flags.z = 1.0; }
-  else if(c == 6){ k.eye = vec3(0.21, 0.07, 0.548); k.tilt = 0.0; k.hat = vec2(0.70, 1.22); k.slab.x = 1.0; k.flags.x = 1.0; }
+  Kit k = Kit(vec3(0.225, 0.13, 0.531), 0.38, vec2(0.72, 1.0), vec3(1.0, 0.0, 1.0), vec4(-0.10, 0.10, 0.62, 0.92), vec2(0.0, 0.545), vec3(0.40, 0.33, 0.2), vec2(0.615, 0.10), 0.0, vec2(0.0), 0.0);
+  if(c == 6){ k.eye = vec3(0.21, 0.07, 0.548); k.tilt = 0.0; k.hat = vec2(0.70, 1.22); k.slab.x = 1.0; k.flags.x = 1.0; }
   else if(c == 11){ k.eye = vec3(0.21, 0.11, 0.125); k.tilt = 0.0; k.hat = vec2(0.68, 1.0); k.slab = vec2(1.0, 0.125); k.box = vec3(0.55, 0.07, 0.05); k.ear = vec2(0.60, 0.05); }
   else if(c == 12){ k.eye = vec3(0.16, 0.165, 0.412); k.tilt = 0.3; k.hat = vec2(0.74, 0.9); k.dome = vec4(-0.08, 0.26, 0.54, 0.85); k.ear = vec2(0.56, 0.0); k.flags.x = 1.0; }
   else if(c == 13){ k.eye = vec3(0.14, 0.394, 0.225); k.tilt = 0.0; k.hat = vec2(0.76, 0.8); k.slab = vec2(1.0, 0.222); k.box = vec3(0.24, 0.02, 0.2); k.ear = vec2(0.44, 0.40); k.flags.x = 1.0; }
@@ -295,7 +296,7 @@ Kit kitFor(int c){
   else if(c == 15){ k.eye = vec3(0.17, 0.06, 0.235); k.tilt = 0.0; k.hat = vec2(0.66, 0.6); k.slab = vec2(1.0, 0.23); k.box = vec3(0.26, 0.10, 0.13); k.ear = vec2(0.50, 0.17); }
   else if(c == 17){ k.eye = vec3(0.26, 0.37, 0.40); k.tilt = 0.5; k.shape = vec3(1.28, 0.0, 1.2); k.hat = vec2(0.72, 0.85); k.dome = vec4(-0.30, 0.22, 0.57, 0.95); k.ear = vec2(0.50, 0.22); }
   else if(c == 19){ k.eye = vec3(0.17, 0.06, 0.336); k.tilt = 0.46; k.hat = vec2(0.83, 0.6); k.dome = vec4(-0.40, 0.20, 0.375, 1.0); k.ear = vec2(0.34, 0.06); }
-  else if(c == 21){ k.eye = vec3(0.17, -0.02, 0.23); k.tilt = 0.0; k.hat = vec2(0.56, 0.66); k.slab = vec2(1.0, 0.23); k.box = vec3(0.57, 0.10, 0.13); k.ear = vec2(0.62, -0.04); k.headX = 0.07; }
+  else if(c == 77){ k.eye = vec3(0.20, -0.07, 0.35); k.tilt = 0.07; k.hat = vec2(0.46, 0.68); k.slab = vec2(1.0, 0.35); k.box = vec3(0.50, 0.14, 0.22); k.ear = vec2(0.73, -0.09); k.headX = 0.04; }
   else if(c == 60){ k.eye = vec3(0.225, 0.07, 0.531); k.hat = vec2(0.64, 1.0); k.dome = vec4(-0.30, 0.02, 0.62, 0.92); k.ear = vec2(0.615, 0.02); }  // Ghost
   else if(c == 22){ k.eye = vec3(0.15, 0.07, 0.20); k.tilt = 0.0; k.shape = vec3(1.0, 0.0, 0.9); k.hat = vec2(0.81, 0.5); k.slab = vec2(1.0, 0.20); k.headX = 0.02; k.box = vec3(0.35, 0.11, 0.09); k.ear = vec2(0.44, 0.07); }
   else if(c == 26){ k.eye = vec3(0.20, 0.06, 0.50); k.hat = vec2(0.76, 0.44); k.dome = vec4(-0.06, -0.06, 0.55, 1.0); k.ear = vec2(0.55, 0.12); }
@@ -304,19 +305,18 @@ Kit kitFor(int c){
   else if(c == 32){ k.eye = vec3(0.19, -0.04, 0.38); k.tilt = 0.0; k.hat = vec2(0.444, 0.8); k.slab = vec2(1.0, 0.38); k.box = vec3(0.46, 0.26, 0.12); k.ear = vec2(0.605, 0.0); k.flags.x = 1.0; }
   else if(c == 33){ k.eye = vec3(0.20, 0.04, 0.519); k.tilt = 0.37; k.hat = vec2(0.54, 0.90); k.dome = vec4(-0.02, -0.02, 0.56, 1.0); k.ear = vec2(0.56, 0.0); k.flags.x = 1.0; }
   else if(c == 35){ k.eye = vec3(0.15, 0.17, 0.36); k.tilt = 0.0; k.hat = vec2(0.667, 0.62); k.slab = vec2(1.0, 0.36); k.box = vec3(0.37, 0.30, 0.06); k.ear = vec2(0.455, 0.26); k.flags.x = 1.0; }
-  else if(c == 36){ k.eye = vec3(0.17, 0.17, 0.426); k.tilt = 0.38; k.hat = vec2(0.60, 0.74); k.dome = vec4(0.14, 0.14, 0.46, 1.0); k.ear = vec2(0.46, 0.14); k.flags.x = 1.0; }
   else if(c == 38){ k.eye = vec3(0.18, 0.18, 0.105); k.tilt = 0.0; k.hat = vec2(0.645, 0.56); k.slab = vec2(1.0, 0.10); k.box = vec3(0.50, 0.05, 0.05); k.ear = vec2(0.56, 0.16); k.flags.x = 1.0; }
-  else if(c == 39){ k.eye = vec3(0.17, 0.01, 0.205); k.tilt = 0.0; k.shape = vec3(1.0, 0.0, 0.9); k.hat = vec2(0.32, 0.6); k.slab = vec2(1.0, 0.20); k.box = vec3(0.58, 0.14, 0.06); k.ear = vec2(0.66, -0.05); k.flags.x = 1.0; }
   else if(c == 40){ k.eye = vec3(0.16, 0.35, 0.225); k.tilt = 0.0; k.hat = vec2(0.727, 0.62); k.slab = vec2(1.0, 0.22); k.box = vec3(0.32, 0.14, 0.08); k.ear = vec2(0.42, 0.35); k.flags.x = 1.0; }
   else if(c == 41){ k.eye = vec3(0.12, 0.24, 0.155); k.tilt = 0.0; k.shape = vec3(1.0, 0.0, 0.9); k.hat = vec2(0.687, 0.62); k.slab = vec2(1.0, 0.15); k.box = vec3(0.37, 0.10, 0.05); k.ear = vec2(0.44, 0.24); k.flags.x = 1.0; }
   else if(c == 44){ k.eye = vec3(0.18, 0.16, 0.466); k.tilt = 0.37; k.hat = vec2(0.64, 0.81); k.dome = vec4(0.14, 0.14, 0.50, 1.0); k.ear = vec2(0.50, 0.14); k.flags.x = 1.0; k.taper = -0.30; }
   else if(c == 45){ k.eye = vec3(0.16, 0.24, 0.315); k.tilt = 0.0; k.hat = vec2(0.654, 0.7); k.slab = vec2(1.0, 0.31); k.box = vec3(0.275, 0.19, 0.12); k.ear = vec2(0.41, 0.24); k.flags.x = 1.0; k.taper = -0.12; }
   else if(c == 47){ k.shape = vec3(1.0, 0.0, 1.25); }
-  else if(c == 48){ k.eye = vec3(0.15, 0.0, 0.225); k.tilt = 0.0; k.hat = vec2(0.60, 0.62); k.slab = vec2(1.0, 0.22); k.box = vec3(0.48, 0.13, 0.09); k.ear = vec2(0.60, 0.22); }
+  else if(c == 48){ k.eye = vec3(0.18, 0.0, 0.225); k.tilt = 0.0; k.hat = vec2(0.60, 0.62); k.slab = vec2(1.0, 0.22); k.box = vec3(0.48, 0.13, 0.09); k.ear = vec2(0.60, 0.22); }
   else if(c == 49){ k.eye = vec3(0.19, 0.0, 0.225); k.tilt = 0.0; k.hat = vec2(0.66, 0.6); k.slab = vec2(1.0, 0.22); k.box = vec3(0.48, 0.13, 0.09); k.ear = vec2(0.66, -0.03); }
+  else if(c == 62){ k.eye = vec3(0.16, 0.06, 0.27); k.tilt = 0.0; k.hat = vec2(0.62, 0.55); k.slab = vec2(1.0, 0.25); k.box = vec3(0.40, 0.13, 0.09); k.ear = vec2(0.58, 0.04); }
+  else if(c == 74){ k.eye = vec3(0.18, 0.06, 0.35); k.tilt = 0.25; k.hat = vec2(0.40, 0.55); k.slab = vec2(1.0, 0.35); k.box = vec3(0.26, 0.02, 0.33); k.ear = vec2(0.70, 0.02); }
   else if(c == 50){ k.eye = vec3(0.18, 0.20, 0.225); k.tilt = 0.0; k.hat = vec2(0.636, 0.8); k.slab = vec2(1.0, 0.22); k.box = vec3(0.43, 0.13, 0.09); k.ear = vec2(0.52, 0.20); k.taper = -0.3; }
   else if(c == 53){ k.eye = vec3(0.13, 0.31, 0.313); k.tilt = 0.39; k.shape = vec3(1.0, 0.0, 0.9); k.hat = vec2(0.62, 0.55); k.dome = vec4(-0.30, 0.28, 0.34, 1.0); k.ear = vec2(0.36, 0.28); k.taper = 0.33; }
-  else if(c == 62){ k.eye = vec3(0.18, 0.15, 0.408); k.tilt = 0.40; k.hat = vec2(0.75, 0.54); k.dome = vec4(-0.31, 0.14, 0.52, 0.85); k.ear = vec2(0.47, 0.18); k.headX = 0.03; }  // Pebble stack
   else if(c == 63){ k.eye = vec3(0.19, -0.02, 0.606); k.tilt = 0.28; k.shape = vec3(1.0, 0.0, 0.9); k.hat = vec2(0.40, 0.80); k.dome = vec4(-0.02, -0.02, 0.70, 0.9); k.ear = vec2(0.70, -0.02); k.flags.x = 1.0; }  // UFO 2
   else if(c == 64){ k.eye = vec3(0.246, 0.251, 0.328); k.tilt = 0.0; k.hat = vec2(0.72, 0.80); k.ear = vec2(0.68, 0.25); k.slab = vec2(1.0, 0.323); k.box = vec3(0.400, 0.292, 0.03); k.flags.y = 1.0; }  // Pixel heart
   else if(c == 65){ k.eye = vec3(0.246, 0.117, 0.328); k.tilt = 0.0; k.hat = vec2(0.586, 0.80); k.ear = vec2(0.56, 0.117); k.slab = vec2(1.0, 0.323); k.box = vec3(0.523, 0.292, 0.03); k.flags.y = 1.0; }  // Pixel skull
@@ -326,8 +326,6 @@ Kit kitFor(int c){
   else if(c == 69){ k.eye = vec3(0.123, 0.251, 0.205); k.tilt = 0.0; k.hat = vec2(0.72, 0.54); k.ear = vec2(0.31, 0.251); k.slab = vec2(1.0, 0.200); k.box = vec3(0.646, 0.170, 0.03); k.flags.y = 1.0; }  // Pixel cactus
   else if(c == 70){ k.eye = vec3(0.246, 0.117, 0.205); k.tilt = 0.0; k.hat = vec2(0.72, 0.54); k.ear = vec2(0.44, 0.117); k.slab = vec2(1.0, 0.200); k.box = vec3(0.523, 0.292, 0.03); k.flags.y = 1.0; }  // Pixel potion
   else if(c == 71){ k.eye = vec3(0.246, 0.117, 0.205); k.tilt = 0.0; k.hat = vec2(0.72, 0.36); k.ear = vec2(0.68, 0.251); k.slab = vec2(1.0, 0.200); k.box = vec3(0.400, 0.170, 0.03); k.flags.y = 1.0; }  // Pixel star
-  else if(c == 72){ k.eye = vec3(0.20, -0.02, 0.56); k.tilt = 0.0; k.hat = vec2(0.664, 0.8); k.slab = vec2(1.0, 0.56); k.box = vec3(0.36, 0.43, 0.13); k.ear = vec2(0.49, 0.06); k.lean = 0.28; }  // Parallelogram
-  else if(c == 73){ k.eye = vec3(0.255, 0.38, 0.195); k.tilt = 0.0; k.shape = vec3(1.0, 0.0, 0.9); k.hat = vec2(0.72, 0.5); k.slab = vec2(1.0, 0.20); k.box = vec3(0.38, 0.01, 0.07); k.ear = vec2(0.42, 0.38); k.headX = 0.095; }  // Clippy
   else if(c == 54){ k.eye = vec3(0.20, -0.17, 0.125); k.tilt = 0.0; k.hat = vec2(0.68, 1.0); k.slab = vec2(1.0, 0.125); k.box = vec3(0.55, 0.07, 0.05); k.ear = vec2(0.60, 0.05); k.flags.x = 1.0; }
   else if(c == 55){ k.eye = vec3(0.243, 0.073, 0.461); k.tilt = 0.45; k.shape = vec3(1.0, 0.0, 0.9); k.hat = vec2(0.586, 0.9); k.dome = vec4(-0.152, 0.028, 0.558, 0.92); k.ear = vec2(0.56, 0.03); }
   else if(c == 56){ k.eye = vec3(0.21, 0.06, 0.446); k.tilt = 0.42; k.hat = vec2(0.66, 0.84); k.dome = vec4(0.16, 0.16, 0.52, 0.96); k.ear = vec2(0.52, 0.14); }
@@ -337,8 +335,6 @@ Kit kitFor(int c){
   /*END GEM KITS*/
   return k;
 }
-
-// The cloud's outline: a flat-bottomed base with three puffs of different sizes.
 
 // The lightning bolt's outline: two spikes off a wide middle band, the same
 // shape turned half a turn about its centre, so it balances on its point.
@@ -389,11 +385,6 @@ float charBody(int c, vec3 p){
   float side = p.x < 0.0 ? -1.0 : 1.0;
   if(c == 6){
     d = sdBox(p - vec3(0.0, 0.02, 0.0), vec3(0.40, 0.42, 0.33), 0.20);
-  } else if(c == 5){
-    vec3 q = p; q.z /= 0.92;
-    d = sdCapY(q, -0.14, -0.04, 0.62);
-    d = smax(d, -(p.y + 0.62), 0.16) * 0.92;
-    d = smin(d, length(a - vec3(0.32, 0.42, 0.22)) - 0.25, 0.05);
   } else if(c == 60){
     // Ghost: a short dome with a deep wave along its hem.
     vec3 q = p; q.z /= 0.92;
@@ -447,35 +438,9 @@ float charBody(int c, vec3 p){
   } else if(c == 28){
     // Cube: equal on every side, its edges gently rounded.
     d = sdBox(p - vec3(0.0, -0.06, 0.0), vec3(0.39), 0.17);
-  } else if(c == 72){
-    // Parallelogram: the cube, a little narrower and leaning to one side.
-    vec3 s = p - vec3(0.0, -0.06, 0.0);
-    s.x -= 0.28 * s.y;
-    d = sdBox(s, vec3(0.36, 0.43, 0.43), 0.13) * 0.87;
   } else if(c == 29){
     // Sphere: nothing but a ball.
     d = length(p - vec3(0.0, -0.02, 0.0)) - 0.60;
-  } else if(c == 73){
-    // Clippy: one wire bent into a paper clip. It stands on its outer loop,
-    // which is open at the top left; the top loop runs down into the inner
-    // one, and each of the top loop's legs carries a round eye.
-    vec2 o = p.xy - vec2(-0.035, -0.155);
-    float w = o.y < 0.0 ? abs(length(o) - 0.385) : min(length(vec2(o.x + 0.385, o.y - min(o.y, 0.315))), length(vec2(o.x - 0.385, o.y - min(o.y, 0.54))));
-    vec2 t = p.xy - vec2(0.095, 0.385);
-    w = min(w, t.y > 0.0 ? abs(length(t) - 0.255) : length(vec2(abs(t.x) - 0.255, t.y)));
-    vec2 n = p.xy - vec2(-0.03, -0.14);
-    w = min(w, n.y < 0.0 ? abs(length(n) - 0.13) : min(length(vec2(n.x + 0.13, n.y - min(n.y, 0.525))), length(vec2(n.x - 0.13, n.y - min(n.y, 0.26)))));
-    d = length(vec2(w, p.z)) - 0.08;
-    d = smin(d, length(vec3(abs(p.x - 0.095) - 0.255, p.y - 0.38, p.z - 0.04)) - 0.16, 0.02);
-  } else if(c == 62){
-    // Pebble stack: three fat stones pressed into each other, so they read as
-    // one soft shape with two shallow creases. The middle one carries the face.
-    vec3 b = p - vec3(-0.02, -0.31, 0.0); b.xy = rot(0.02) * b.xy;
-    vec3 m = p - vec3(0.03, 0.14, 0.0); m.xy = rot(-0.03) * m.xy;
-    vec3 t = p - vec3(0.02, 0.50, 0.0); t.xy = rot(0.04) * t.xy;
-    d = sdEll(b, vec3(0.58, 0.31, 0.48));
-    d = smin(d, sdEll(m, vec3(0.48, 0.30, 0.44)), 0.04);
-    d = smin(d, sdEll(t, vec3(0.36, 0.24, 0.33)), 0.04);
   } else if(c == 32){
     // Television: a wide, deep box.
     d = sdBox(p - vec3(0.0, -0.12, 0.0), vec3(0.46, 0.30, 0.26), 0.12);
@@ -485,16 +450,9 @@ float charBody(int c, vec3 p){
   } else if(c == 35){
     // Retro computer: a tall all-in-one box, screen above and a disk slot below.
     d = sdBox(p - vec3(0.0, -0.02, 0.0), vec3(0.37, 0.50, 0.30), 0.06);
-  } else if(c == 36){
-    // Light bulb: a glass ball that necks in toward the screw base, which is a separate part.
-    d = length(p - vec3(0.0, 0.14, 0.0)) - 0.46;
-    d = smin(d, sdCapY(p, -0.42, -0.20, 0.22), 0.14);
   } else if(c == 38){
     // Monitor: a thin, wide panel; the stem and dome base are separate parts.
     d = sdBox(p - vec3(0.0, 0.125, 0.0), vec3(0.50, 0.335, 0.05), 0.05);
-  } else if(c == 39){
-    // Boombox: a long, low case.
-    d = sdBox(p - vec3(0.0, -0.22, 0.0), vec3(0.58, 0.34, 0.14), 0.06);
   } else if(c == 40){
     // Rover: a screen head over a deck of the same footprint. The neck and tracks are separate parts.
     d = sdBox(p - vec3(0.0, 0.35, 0.0), vec3(0.32, 0.17, 0.14), 0.08);
@@ -515,15 +473,26 @@ float charBody(int c, vec3 p){
     float s = 1.0 + 0.35 * u.y;
     u.xz /= s;
     d = sdBox(u, vec3(0.26, 0.28, 0.18), 0.12) * min(s, 1.0) * 0.9;
-  } else if(c == 21){
-    // Cloud: an outline of round puffs over a flat-bottomed body, pressed out to
-    // one flat plate with its edges rolled over.
-    vec2 b = p.xy - vec2(clamp(p.x, -0.36, 0.42), -0.31);
-    float o = min(length(b) - 0.23, length(p.xy - vec2(0.07, -0.10)) - 0.34);
-    o = min(o, min(length(p.xy - vec2(-0.30, 0.06)) - 0.21, length(p.xy - vec2(0.48, -0.06)) - 0.18));
-    o = min(o, min(length(p.xy - vec2(0.10, 0.20)) - 0.25, length(p.xy - vec2(-0.50, -0.20)) - 0.15));
-    vec2 w = vec2(o, abs(p.z) - 0.15);
-    d = min(max(w.x, w.y), 0.0) + length(max(w, 0.0)) - 0.08;
+  } else if(c == 77){
+    // Cloud: deep round puffs melted into one chunky body on a softly
+    // flattened base. One wide shallow dome, centred on the face, is the whole
+    // front, so both eyes sit on the same smooth swell and the puffs show only
+    // around the edge. The pieces join with an exponential blend, which is
+    // smooth all the way through, so the light shows no seams where they meet.
+    vec3 sp = p / 1.1;
+    float e0 = sdEll(sp - vec3(0.02, -0.32, 0.0), vec3(0.62, 0.28, 0.62));
+    float e1 = sdEll(sp - vec3(-0.36, -0.12, 0.0), vec3(0.26, 0.26, 0.60));
+    float e2 = sdEll(sp - vec3(-0.08, 0.10, 0.0), vec3(0.32, 0.32, 0.62));
+    float e3 = sdEll(sp - vec3(0.26, 0.12, 0.0), vec3(0.27, 0.27, 0.60));
+    float e4 = sdEll(sp - vec3(0.48, -0.14, 0.0), vec3(0.22, 0.22, 0.58));
+    float m = min(min(min(e0, e1), min(e2, e3)), e4);
+    d = m - 0.03 * log(exp((m - e0) / 0.03) + exp((m - e1) / 0.03) + exp((m - e2) / 0.03) + exp((m - e3) / 0.03) + exp((m - e4) / 0.03));
+    float floorCut = -(sp.y + 0.56);
+    float hi = max(d, floorCut);
+    d = (hi + 0.04 * log(exp((d - hi) / 0.04) + exp((floorCut - hi) / 0.04))) * 1.1;
+    float front = sdEll(p - vec3(0.04, -0.10, 0.0), vec3(1.0, 1.0, 0.36));
+    hi = max(d, front);
+    d = hi + 0.035 * log(exp((d - hi) / 0.035) + exp((front - hi) / 0.035));
   } else if(c == 48){
     // Clover: four round lobes joined in the middle, pressed out thick. The
     // lobes point to the corners, so it stands on two of them.
@@ -534,8 +503,15 @@ float charBody(int c, vec3 p){
     d = min(max(w.x, w.y), 0.0) + length(max(w, 0.0)) - 0.09;
   } else if(c == 49){
     // Hexagon: a six-sided tile standing on one edge.
-    vec2 w = vec2(sdHex(p.xy - vec2(0.0, -0.03), 0.50), abs(p.z) - 0.13);
+    vec2 w = vec2(sdHex(p.xy - vec2(0.0, -0.03), 0.44) - 0.06, abs(p.z) - 0.13);
     d = min(max(w.x, w.y), 0.0) + length(max(w, 0.0)) - 0.09;
+  } else if(c == 62){
+    // Diamond: a soft rhombus standing on its point, its front gently domed.
+    d = puff(sdRhombus(p.xy - vec2(0.0, 0.04), vec2(0.42, 0.50)) - 0.08, p.z);
+  } else if(c == 74){
+    // Pill: a capsule lying on its side, a little flattened front to back.
+    vec3 q = p - vec3(clamp(p.x, -0.26, 0.26), -0.06, 0.0);
+    d = (length(vec3(q.xy, q.z / 0.8)) - 0.44) * 0.8;
   } else if(c == 50){
     // Triangle: point down, balancing on its tip, with a flat top.
     vec2 w = vec2(sdTri(vec2(p.x, 0.08 - p.y), 0.50), abs(p.z) - 0.10);
@@ -651,24 +627,10 @@ vec2 charExtra(int c, vec3 p, float w){
     r = U(r, vec2(sdCyl(vec3(s.y, s.x, s.z), 0.13 * w, 0.035, 0.02), 1.0));       // side fittings
   } else if(c == 35){
     r = U(r, vec2(sdBox(p - vec3(0.0, -0.595, -0.02), vec3(0.36, 0.02, 0.30) * w, 0.008), 1.0));  // foot
-  } else if(c == 36){
-    // Screw base: a cap with three ribs, and the contact under it.
-    float cap = sdCyl(p - vec3(0.0, -0.46, 0.0), 0.23 * w, 0.12, 0.02);
-    vec3 rb = p; rb.y = p.y + 0.46 - 0.08 * clamp(floor((p.y + 0.46) / 0.08 + 0.5), -1.0, 1.0);
-    cap = min(cap, sdTorY(rb, 0.23 * w, 0.032 * w));
-    r = U(r, vec2(cap, 1.0));
-    r = U(r, vec2(sdCyl(p - vec3(0.0, -0.595, 0.0), 0.11 * w, 0.025, 0.012), 1.0));
   } else if(c == 38){
     // A half-sphere base on the floor, and a round pipe from its crown up to the panel.
     r = U(r, vec2(smax(sdEll(p - vec3(0.0, -0.62, 0.0), vec3(0.28, 0.22, 0.28) * w), -(p.y + 0.62), 0.02), 1.0));
     r = U(r, vec2(sdCap(p, vec3(0.0, -0.44, 0.0), vec3(0.0, -0.22, 0.0), 0.04 * w), 1.0));
-  } else if(c == 39){
-    // Carry handle. It comes off under a hat, which needs the same spot.
-    if(uHead == 0 || uHead == 6){
-      float top = 0.14 + 0.22 * w;
-      r = U(r, vec2(sdCap(a, vec3(0.34, 0.14, 0.0), vec3(0.34, top, 0.0), 0.03), 1.0));
-      r = U(r, vec2(sdCap(p, vec3(-0.34, top, 0.0), vec3(0.34, top, 0.0), 0.036), 1.0));
-    }
   } else if(c == 40){
     r = U(r, vec2(sdCyl(p - vec3(0.0, 0.01, 0.0), 0.07 * w, 0.11, 0.01), 1.0));  // neck
     // Tracks: a belt each side, round at both ends and flat on its faces, with
@@ -714,47 +676,78 @@ float sdN8n(vec2 p){
   return smin(line, bars, 11.0);
 }
 
+vec4 capFit(int c){
+  if(c == 26) return vec4(0.0, 0.57, 0.72, 0.0);
+  if(c == 15) return vec4(0.0, 0.52, 0.66, 0.0);
+  if(c == 22) return vec4(-0.03, 0.50, 0.68, 0.0);
+  if(c == 48) return vec4(0.0, 0.52, 0.90, 0.0);
+  if(c == 77) return vec4(0.08, 0.44, 0.92, 0.0);
+  if(c == 74) return vec4(0.0, 0.49, 0.72, 0.0);
+  return vec4(0.0);
+}
+
+float capCut(vec3 q){
+  vec4 fit = capFit(uCA);
+  if(fit.z == 0.0) return -1e3;
+  return ((rot(fit.w) * (q.xy - fit.xy)).y + 0.10 * fit.z);
+}
+
 vec2 headAcc(vec3 q, float body){
   vec2 r = vec2(1e3, 2.0);
   if(uHead == 9){
     // Ninja headband. The band is a thin shell of the body itself, so it hugs
-    // any shape, tied just above the eyes (on the frog, whose eyes are on top,
-    // just below them).
-    float yb = gEye.y + 0.17 - 0.38 * gFrog;
+    // any shape, tied just above the eyes.
+    float yb = gEye.y + 0.25 + (uCA == 15 ? 0.12 : uCA == 50 ? -0.06 : 0.0);
     float band = smax(abs(body - 0.012) - 0.022, abs(q.y - yb) - 0.055, 0.018);
     // The knot is a lump on the band at one side, found by angle round the
     // body so that it lands on the surface whatever the shape.
-    vec2 ax = vec2(q.x - midX(yb), q.z);
+    vec2 ax = vec2(q.x - gHeadX, q.z);
     float rxz = length(ax);
     vec2 dir = vec2(0.985, -0.17);
     float round_ = rxz * acos(clamp(dot(ax / max(rxz, 1e-3), dir), -1.0, 1.0));
     float knot = smax(abs(body - 0.035) - 0.055, length(vec2(q.y - yb, round_)) - 0.085, 0.03);
     // Two ribbon tails come out through the knot and hang down beside the
     // body: flat, wider toward their ends, and swinging as it moves.
-    float reach = midX(yb) + gEar.x;
+    float reach = gHeadX + gEar.x;
     vec3 t = q; t.xy = loose(q.xy, vec2(reach * 0.9, yb), 1.0, 1.2);
     t = vec3(t.x, t.y, (t.z + 0.09) * 2.6);
     vec3 tie = vec3(reach + 0.05, yb, 0.0);
-    float tails = sdCone(t, vec3(midX(yb) + 0.12, yb, 0.0), tie, 0.035, 0.04);
+    float tails = sdCone(t, vec3(gHeadX + 0.12, yb, 0.0), tie, 0.035, 0.04);
     tails = min(tails, sdCone(t, tie, vec3(reach + 0.22, yb - 0.28, 0.0), 0.035, 0.055));
     tails = min(tails, sdCone(t, tie, vec3(reach + 0.09, yb - 0.37, 0.0), 0.035, 0.055)) / 2.6;
     return vec2(min(min(band, knot), tails), 2.0);
   }
   if(uHead == 6){
     // Chunky over-ear headphones: a broad padded band and fat round cups.
-    vec3 s = q - vec3(midX(gEar.y), gEar.y, 0.0);
-    float band = (length(vec2((length(s.xy) - (gEar.x + 0.11)) / 0.05, s.z / 0.085)) - 1.0) * 0.05;
+    vec3 s = q - vec3(gPhones.x, gEar.y, 0.0);
+    float ear = gPhones.y;
+    if(uCA == 26) s.yz = rot(-0.4) * s.yz;
+    if(uCA == 15) s.yz = rot(-0.3) * s.yz;
+    if(uCA == 22){
+      s = q - vec3(0.0, 0.065, 0.0);
+      s.xy = rot(0.254) * s.xy;
+      s.yz = rot(-0.35) * s.yz;
+      ear = 0.56;
+    }
+    float band = (length(vec2((length(s.xy) - (ear + 0.11)) / 0.05, s.z / 0.085)) - 1.0) * 0.05;
     band = smax(band, -s.y, 0.03);
-    vec3 c = vec3(abs(s.x) - (gEar.x + 0.07), s.y + 0.03, s.z);
+    vec3 c = vec3(abs(s.x) - (ear + 0.07), s.y + 0.03, s.z);
     float cup = sdCyl(vec3(c.y, c.x, c.z), 0.21, 0.095, 0.07);
     return vec2(smin(band, cup, 0.03), 2.0);
+  }
+  if(uHead == 2){
+    float rim = gEye.y + 0.19 + (uCA == 15 ? 0.12 : uCA == 77 ? 0.16 : 0.0);
+    float knit = smax(abs(body - 0.03) - 0.035, rim - q.y, 0.02);
+    float cuff = smax(abs(body - 0.045) - 0.05, abs(q.y - rim - 0.05) - 0.055, 0.02);
+    float bob = length(q - vec3(gTop.x, gTop.y + 0.06, 0.0)) - 0.1;
+    return vec2(min(min(knit, cuff), bob), 2.0);
   }
   if(uHead == 10){
     // Pencil, tucked behind where an ear would be: it rests against the side
     // of the head and runs close along it, point up and forward, eraser down and
     // back. It is painted like a real one: a yellow shaft, a metal band, a
     // pink eraser, bare wood and a dark point.
-    vec3 l = (q - vec3(midX(gEar.y + 0.17) - gEar.x - 0.06, gEar.y + 0.17, 0.05)) / 1.4;
+    vec3 l = (q - vec3(gHeadX - gEar.x - 0.06, gEar.y + 0.17, 0.05)) / 1.4;
     l.yz = rot(0.50) * l.yz;
     l.xy = rot(0.10) * l.xy;
     l.y = -l.y;  // the parts below are laid out eraser up; turn it point up
@@ -766,7 +759,15 @@ vec2 headAcc(vec3 q, float body){
     r.x *= 1.4;
     return r;
   }
-  vec3 h = (q - vec3(midX(gHat.x - 0.16), gHat.x, 0.0)) / gHat.y;
+  float scale = gHat.y;
+  vec3 h = (q - vec3(gHeadX, gHat.x, 0.0)) / scale;
+  vec4 fit = capFit(uCA);
+  if(uHead == 1 && fit.z > 0.0){
+    scale = fit.z;
+    h = (q - vec3(fit.xy, 0.0)) / scale;
+    h.xy = rot(fit.w) * h.xy;
+    if(uCA == 48) h.x /= 1.25;
+  }
   h.xy = rot(-uSway.x * 0.4) * h.xy;
   vec3 hs = h - vec3(0.0, -0.62, 0.0); hs.z /= 0.92;
   float skull = length(hs);
@@ -793,29 +794,13 @@ vec2 headAcc(vec3 q, float body){
     float bill = min(max(bd.x, bd.y), 0.0) + length(max(bd, 0.0)) - 0.03;
     bill = smax(bill, 0.20 - c.z, 0.03);
     r = vec2(smin(crown, bill, 0.012), 2.0);
-    // Paper trim: the button on top and the n8n mark on the front panel, raised
-    // like embroidery and wrapped round the curve of the crown.
-    r = U(r, vec2(sdEll(cd - vec3(0.0, 0.38, 0.0), vec3(0.07, 0.045, 0.07)), 3.0));
+    // The button on top, and in paper trim the n8n mark on the front panel,
+    // raised like embroidery and wrapped round the curve of the crown.
+    r = U(r, vec2(sdEll(cd - vec3(0.0, 0.38, 0.0), vec3(0.07, 0.045, 0.07)), 2.0));
     float badge = max(abs(dome - 0.002) - 0.012, sdN8n(vec2(atan(cd.x, cd.z) * 0.55, cd.y - 0.16) / 0.0031) * 0.0031);
     r = U(r, vec2(max(badge, -c.z), 3.0));
-  } else if(uHead == 2){
-    r = vec2(smax(skull - 0.68, -(h.y + 0.30), 0.02), 2.0);
-    float rr = sqrt(0.68 * 0.68 - 0.34 * 0.34);
-    r = U(r, vec2(length(vec2(length(vec2(h.x, h.z / 0.92)) - rr, h.y + 0.28)) - 0.07, 2.0));
-    r = U(r, vec2(length(h - vec3(0.0, 0.10, 0.0)) - 0.105, 2.0));
-  } else if(uHead == 12){
-    // Bandana, tied round the head as a scarf: thin cloth pulled over the
-    // crown, its edge slanting down to a knot at one side, with a folded hem
-    // and the two ends of the cloth hanging from the knot.
-    float edge = h.y + 0.30 + 0.16 * h.x;
-    float cloth = smax(skull - 0.672, -edge, 0.02);
-    float hem = smax(skull - 0.70, abs(edge - 0.04) - 0.04, 0.025);
-    vec3 kn = h - vec3(0.63, -0.37, -0.10);
-    vec3 t = vec3(kn.xy, kn.z * 2.4);
-    float ends = min(sdCone(t, vec3(0.0), vec3(0.21, -0.30, 0.0), 0.035, 0.06), sdCone(t, vec3(0.0), vec3(0.05, -0.39, 0.0), 0.035, 0.06)) / 2.4;
-    r = vec2(min(min(cloth, hem), min(length(kn) - 0.085, ends)), 2.0);
   }
-  r.x *= gHat.y;
+  r.x *= scale;
   return r;
 }
 
@@ -826,16 +811,12 @@ float sdSlab(float outline, float z, float deep, float rd){
 }
 
 vec2 faceAcc(vec3 q){
-  q.x -= midX(gEye.y);
+  q.x -= gHeadX;
   vec2 r = vec2(1e3, 6.0);
   vec3 e = vec3(abs(q.x), q.y, q.z) - gEye;
   e.xz = rot(-gEyeTilt) * e.xz;
   float fz = faceZ(vec2(0.0, gEye.y));
-  if(uFace == 1){
-    float rim = sdTorZ(e - vec3(0.0, 0.0, 0.04), 0.155, 0.024);
-    float br = sdCap(q, vec3(-(gEye.x - 0.145), gEye.y + 0.01, fz + 0.035), vec3(gEye.x - 0.145, gEye.y + 0.01, fz + 0.035), 0.021);
-    r.x = min(rim, br);
-  } else if(uFace == 2){
+  if(uFace == 2){
     vec2 s = e.xy / vec2(1.0, 0.82);
     float lens = max(pow(pow(abs(s.x), 4.0) + pow(abs(s.y), 4.0), 0.25) - 0.135, abs(e.z - 0.03) - 0.022);
     float br = sdCap(q, vec3(-gEye.x, gEye.y + 0.04, fz + 0.02), vec3(gEye.x, gEye.y + 0.04, fz + 0.02), 0.022);
@@ -846,7 +827,7 @@ vec2 faceAcc(vec3 q){
     float rim = max(abs(ring) - 0.028, abs(e.z - 0.02) - 0.075) - 0.008;
     float lens = max(ring + 0.02, abs(e.z - 0.02) - 0.078);  // nearly flush with the rim, so the rim never hides the eye
     float bridge = sdCap(q, vec3(-(gEye.x - 0.13), gEye.y, fz + 0.045), vec3(gEye.x - 0.13, gEye.y, fz + 0.045), 0.03);
-    float strap = length(vec2(prof(q.xz), (q.y - gEye.y - 0.01) * 0.55)) - 0.022 + gFrog;
+    float strap = length(vec2(prof(q.xz), (q.y - gEye.y - 0.01) * 0.55)) - 0.022;
     r = U(vec2(min(rim, min(bridge, strap)), 6.0), vec2(lens, 8.0));
   } else if(uFace == 14){
     // Cat-eye sunglasses, all black. Each side is one leaf
@@ -856,7 +837,7 @@ vec2 faceAcc(vec3 q){
     // reads as a lifted eye rather than a frown. The inner corners run into a
     // low bridge. Measured in units of the lens's half width. The lenses
     // shrink to fit eyes that sit close together.
-    float unit = 0.205 * clamp((gEye.x - 0.035) / 0.19, 0.6, 1.0);
+    float unit = 0.205 * clamp((gEye.x - 0.035) / 0.19, 0.7, 1.0);
     vec2 t = rot(0.20) * ((e.xy - vec2(0.02, 0.0)) / unit);
     float leaf = smax(length(t - vec2(0.0, -0.98)) - 1.40, length(t - vec2(0.0, 0.50)) - 1.12, 0.10);
     float mid = -gEye.x / unit;
@@ -865,13 +846,6 @@ vec2 faceAcc(vec3 q){
     float hole = leaf * unit;
     float frame = sdSlab(max(outer, -hole), e.z - 0.035, 0.030, 0.012);
     r.x = min(frame, sdSlab(hole - 0.004, e.z - 0.030, 0.022, 0.006)) * 0.8;
-  } else if(uFace == 13){
-    // Diamond sunglasses, all black: a lens cut as a diamond, wider than it is
-    // tall, set a little back in a thin rim, on a slender bridge.
-    float cut = (abs(e.x) / 0.185 + abs(e.y) / 0.125 - 1.0) * 0.1036 - 0.006;
-    float rim = sdSlab(abs(cut) - 0.014, e.z - 0.032, 0.020, 0.008);
-    float bridge = sdCap(q, vec3(-(gEye.x - 0.185), gEye.y, fz + 0.032), vec3(gEye.x - 0.185, gEye.y, fz + 0.032), 0.013);
-    r.x = min(min(rim, bridge), sdSlab(cut, e.z - 0.030, 0.014, 0.006)) * 0.8;
   }
   return r;
 }
@@ -882,12 +856,11 @@ vec2 bodyAcc(vec3 q){
     // Bow tie, worn at chest height. Two
     // wings flare out from a small knot, squared off at their ends, and stand
     // a little proud of the chest.
-    // It hangs a fixed way below the eyes, so that on a character whose eyes
-    // sit low it drops with them instead of landing where a mouth would be.
-    float by = clamp(gEye.y - 0.50, -0.47, -0.34);
-    vec3 b = vec3(abs(q.x - midX(by)), q.y - by, q.z - faceZ(vec2(midX(by), by)) - 0.035);
-    vec3 f = vec3(b.xy, b.z * 1.7);
-    float wing = smax(sdCone(f, vec3(0.03, 0.0, 0.0), vec3(0.21, 0.0, -0.05), 0.03, 0.105), f.x - 0.255, 0.025) / 1.7;
+    // It sits low on the front, just above the bottom of the body, so that it
+    // pokes out a little below the shape instead of reading as a mouth.
+    vec3 b = vec3(abs(q.x - gHeadX), q.y - gTie.x, q.z - gTie.y - 0.035);
+    vec3 f = vec3(b.xy, b.z * 1.7) / 1.18;
+    float wing = smax(sdCone(f, vec3(0.03, 0.0, 0.0), vec3(0.21, 0.0, -0.05), 0.03, 0.105), f.x - 0.255, 0.025) * 1.18 / 1.7;
     r = vec2(min(wing, length(b) - 0.055), 6.0);
   }
   return r;
@@ -898,14 +871,16 @@ vec2 map(vec3 p){
   vec3 q = toLocal(p);
   float db = charBody(uCA, q);
   if(uMorph > 0.001) db = mix(db, charBody(uCB, q), uMorph);
+  if(uHead == 1) db = smax(db, capCut(q), 0.06);
   vec2 r = vec2(db, 0.0);
+  if(uProbe == 1) return r;
   if(uMorph < 0.98) r = U(r, charExtra(uCA, q, 1.0 - uMorph));
   if(uMorph > 0.02) r = U(r, charExtra(uCB, q, uMorph));
 
   if(uFace != 2 && uFace < 12){  // sunglasses hide the eyes
     // Each eye sits on the surface and slides along it as the gaze moves, so it
     // never sinks in or pokes out. With goggles the surface is the lens.
-    float fx = q.x - midX(gEye.y);
+    float fx = q.x - gHeadX;
     vec3 e = vec3(abs(fx), q.y, q.z) - gEye;
     e.xz = rot(-gEyeTilt) * e.xz;
     e.xy -= vec2(uEye.x * 0.035 * (fx < 0.0 ? -1.0 : 1.0), uEye.y * 0.03);
@@ -948,10 +923,6 @@ vec3 paintChar(int c, vec3 q){
     col = mix(col, uLine, aa((length((q.xy - vec2(0.0, 0.01)) / vec2(0.068, 0.048)) - 1.0) * 0.05) * front);
   } else if(c == 4){
     col = mix(col, uLine, aa((length((q.xy - vec2(0.0, -0.02)) / vec2(0.078, 0.058)) - 1.0) * 0.06) * front);
-  } else if(c == 5){
-    col = mix(col, uLight, aa(length(a.xy - vec2(0.32, 0.44)) - 0.19) * step(0.25, q.z));
-    float mouth = max(abs(length(q.xy - vec2(0.0, 0.20)) - 0.34) - 0.018, max(abs(q.x) - 0.2, q.y));
-    col = mix(col, uLine, aa(mouth) * front);
   } else if(c == 6){
     vec2 d = abs(q.xy - vec2(0.0, 0.07)) - vec2(0.23, 0.03);
     float visor = length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - 0.19;
@@ -983,20 +954,10 @@ vec3 paintChar(int c, vec3 q){
     col = mix(col, uShade, aa(sdRect(q.xy - vec2(0.0, 0.17), vec2(0.30, 0.22)) - 0.07) * f);   // the recess around the screen
     col = mix(col, uLine, aa(sdRect(q.xy - vec2(0.0, 0.17), vec2(0.27, 0.19)) - 0.05) * f);    // screen
     col = mix(col, uShade, aa(sdRect(q.xy - vec2(0.17, -0.33), vec2(0.13, 0.0)) - 0.016) * f); // disk slot
-  } else if(c == 36){
-    col = mix(col, uLine, aa(sdRect(q.xy - vec2(0.0, 0.16), vec2(0.16, 0.06)) - 0.17) * step(0.22, q.z));  // visor
   } else if(c == 38){
     float f = step(0.05, q.z);
     col = mix(col, uLine, aa(sdRect(q.xy - vec2(0.0, 0.16), vec2(0.42, 0.23)) - 0.03) * f);    // screen, inside a bezel thick enough to carry the colour
     col = mix(col, uShade, aa(length(q.xy - vec2(0.0, -0.18)) - 0.025) * f);                   // power light
-  } else if(c == 39){
-    float f = step(0.12, q.z);
-    col = mix(col, uLine, aa(sdRect(q.xy - vec2(0.0, 0.01), vec2(0.47, 0.045)) - 0.07) * f);   // display strip
-    float sp = length(vec2(a.x - 0.36, q.y + 0.34));
-    col = mix(col, uShade, aa(sp - 0.17) * f);                                                // speakers
-    col = mix(col, uBase, aa(min(abs(sp - 0.10) - 0.012, sp - 0.04)) * f);
-    col = mix(col, uShade, aa(sdRect(q.xy - vec2(0.0, -0.34), vec2(0.07, 0.07)) - 0.03) * f);  // tape door
-    col = mix(col, uBase, aa(length(vec2(a.x - 0.045, q.y + 0.34)) - 0.025) * f);
   } else if(c == 40){
     float f = step(0.1, q.z);
     col = mix(col, uLine, aa(sdRect(q.xy - vec2(0.0, 0.35), vec2(0.24, 0.09)) - 0.10) * f);    // screen
@@ -1049,9 +1010,6 @@ vec3 paintChar(int c, vec3 q){
     // Octopus: a few lighter spots over the brow.
     float spots = min(length(q - vec3(-0.22, 0.50, 0.34)) - 0.085, min(length(q - vec3(0.05, 0.56, 0.30)) - 0.06, length(q - vec3(0.27, 0.44, 0.36)) - 0.07));
     col = mix(col, mix(uBase, uLight, 0.5), aa(spots));
-  } else if(c == 73){
-    // Clippy: the eyeballs are light.
-    col = mix(col, uLight, aa(length(vec3(abs(q.x - 0.095) - 0.255, q.y - 0.38, q.z - 0.04)) - 0.168));
   } else if(c == 58){
     // Hedgehog: a lighter face and belly inside the spikes, and a dark nose on the snout.
     col = mix(col, mix(uBase, uLight, 0.5), aa((length((q.xy - vec2(0.0, -0.14)) / vec2(0.46, 0.44)) - 1.0) * 0.44) * step(0.2, q.z));
@@ -1091,7 +1049,7 @@ vec3 calcNormal(vec3 p){
 }
 float softShadow(vec3 ro, vec3 rd){
   float res = 1.0, t = 0.03;
-  for(int i = 0; i < 14; i++){
+  for(int i = 0; i < 14 + uLoop; i++){
     float h = map(ro + rd * t).x;
     res = min(res, 9.0 * h / t);
     t += clamp(h, 0.03, 0.2);
@@ -1101,7 +1059,7 @@ float softShadow(vec3 ro, vec3 rd){
 }
 float calcAO(vec3 p, vec3 n){
   float occ = 0.0, sca = 1.0;
-  for(int i = 1; i <= 4; i++){
+  for(int i = 1; i <= 4 + uLoop; i++){
     float h = 0.035 * float(i);
     occ += (h - map(p + n * h).x) * sca;
     sca *= 0.7;
@@ -1154,11 +1112,33 @@ void main(){
   float k = uMorph;
   gEye = mix(A.eye, B.eye, k); gEyeTilt = mix(A.tilt, B.tilt, k); gHat = mix(A.hat, B.hat, k); gEyeShape = mix(A.shape, B.shape, k);
   gDome = mix(A.dome, B.dome, k); gSlab = mix(A.slab, B.slab, k); gBox = mix(A.box, B.box, k); gEar = mix(A.ear, B.ear, k); gHeadX = mix(A.headX, B.headX, k);
-  vec3 flags = mix(A.flags, B.flags, k);
-  gVisor = flags.x; gSquare = flags.y; gFrog = flags.z;
-  gTaper = mix(A.taper, B.taper, k); gLean = mix(A.lean, B.lean, k);
+  vec2 flags = mix(A.flags, B.flags, k);
+  gVisor = flags.x; gSquare = flags.y;
+  gTaper = mix(A.taper, B.taper, k);
   int lead = k < 0.5 ? uCA : uCB;
   gGem = gemOf(lead);
+  // Where accessories meet the bare body, measured once per character by the
+  // renderer, which bisects each point with probe draws. The probe reuses the
+  // march's own body test: another body test, or a loop of them, would be
+  // pasted out in full by the GPU compiler and stall it.
+  float earY = gEar.y - 0.03, earX = gHeadX;
+  float ty = min(mix(-1.0, gEye.y, uFit[0]) + 0.06, gEye.y - 0.38);
+  vec3 probeAt = vec3(0.0);
+  if(uProbe == 1){
+    int stage = int(gl_FragCoord.x);
+    float m = stage == 0 ? mix(-1.0, gEye.y, uFit[0]) : stage == 5 ? mix(gEye.y, 1.3, uFit[5]) : 1.2 * uFit[stage];
+    float y = stage == 1 ? ty : stage == 2 ? ty + 0.1 : earY;
+    vec3 at = stage == 0 || stage == 5 ? vec3(gHeadX, m, 0.0)
+      : stage < 3 ? vec3(gHeadX, y, m)
+      : vec3(earX + (stage == 3 ? -m : m), earY, 0.0);
+    probeAt = at;
+  }
+  gTie = vec2(ty, 1.2 * max(uFit[1], uFit[2]));
+  vec2 sides = vec2(earX - 1.2 * uFit[3], earX + 1.2 * uFit[4]);
+  gPhones = vec2(0.5 * (sides.x + sides.y), 0.5 * (sides.y - sides.x));
+  float top = mix(gEye.y, 1.3, uFit[5]);
+  gTop = vec2(gHeadX, top);
+  if(uCA == 22) gTop = vec2(0.10, 0.69);
 
   vec3 ro = vec3(0.0, 0.8, 6.5);
   vec3 f = normalize(-ro);
@@ -1167,8 +1147,10 @@ void main(){
   vec3 rd = normalize(f * length(ro) + (uv.x * rt + uv.y * up) * 1.07);
 
   float t = 4.6; float md = 1e3; float mt = t; float m = -1.0; bool hit = false;
-  for(int i = 0; i < 96; i++){
+  if(uProbe == 1){ ro = probeAt - vec3(0.0, 0.10, 0.0); rd = vec3(0.0, 0.0, 1.0); t = 0.0; }
+  for(int i = 0; i < 96 + uLoop; i++){
     vec2 h = map(ro + rd * t);
+    if(uProbe == 1){ outColor = vec4(h.x < 0.0 ? 1.0 : 0.0, 0.0, 0.0, 1.0); return; }
     if(h.x < md){ md = h.x; mt = t; m = h.y; }
     if(h.x < 0.0002 * t){ hit = true; mt = t; m = h.y; break; }
     t += h.x;
@@ -1259,30 +1241,68 @@ function init() {
 export const clayAvailable = () => init();
 
 const REST = restPose();
-// The view: centre x, centre y and zoom. The hero steps back a little to make
-// room for its ground shadow.
-const FRAME = [0, 0.143, 0.867];
-const FRAME_GROUND = [0, 0.085, 0.925];
+// The view: centre x, centre y and zoom. It centres the bare body and leaves
+// room all round for what it wears: hats above, headphones at the sides and a
+// bow tie below. The hero steps back a little to make room for its ground shadow.
+const FRAME = [0, -0.09, 1.03];
+const FRAME_GROUND = [0, -0.12, 1.06];
 // The ghosted character of an accessory tile. What it wears is drawn in ink on
 // paper, as on any light colour.
 const GHOST = { base: '#b4b4b4', shade: '#9a9a9a', light: PAPER, line: INK, onLine: PAPER };
 
-// The frame keeps headroom above the body for hats, which leaves the body low
-// in its box. Lifting the canvas by half the spare headroom puts the body in
-// the middle; a tall hat then rises out of the top of the box. Measured from
-// the floor to a typical crown, as a share of the box height.
-const FLOOR = -0.72 / 1.07, CROWN = 0.58 / 1.07;
-const lift = ([, y, zoom]) => (y + zoom - CROWN - (FLOOR - (y - zoom))) / (4 * zoom);
 const frameOf = (opts) => opts.ground ? FRAME_GROUND : FRAME;
 const viewOf = (opts) => {
   const [x, y, zoom] = frameOf(opts);
   return [x, y, zoom * (opts.bleed || 1)];
 };
 
+// Where a character's bare body meets its accessories: the bottom and front
+// for a bow tie, the sides at ear height for headphones and the top for a
+// pompom. Each is bisected along its own line, six at a time, one pixel each.
+// The bottom is searched from outside in, the rest from inside out; the front
+// is measured at heights found from the bottom, so it runs second.
+const fits = new Map();
+function fitOf(c) {
+  if (fits.has(c)) return fits.get(c);
+  const lo = [0, 0, 0, 0, 0, 0], hi = [1, 1, 1, 1, 1, 1];
+  const px = new Uint8Array(24);
+  gl.viewport(0, 0, 6, 1);
+  gl.uniform1i(uni.uProbe, 1);
+  gl.uniform1i(uni.uCA, c);
+  gl.uniform1i(uni.uCB, c);
+  gl.uniform1f(uni.uMorph, 0);
+  gl.uniform1i(uni.uHead, 0);
+  gl.uniform1i(uni.uFace, 0);
+  gl.uniform1i(uni.uBody, 0);
+  gl.uniformMatrix3fv(uni.uRot, false, [1, 0, 0, 0, 1, 0, 0, 0, 1]);
+  gl.uniform2f(uni.uOffset, 0, 0);
+  gl.uniform2f(uni.uScale, 1, 1);
+  for (const stages of [[0, 3, 4, 5], [1, 2]]) {
+    for (let n = 0; n < 12; n++) {
+      const t = lo.map((l, i) => 0.5 * (l + hi[i]));
+      if (stages[0] === 1) t[0] = hi[0];
+      gl.uniform1fv(uni['uFit[0]'], t);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.readPixels(0, 0, 6, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      for (const i of stages) {
+        const inside = px[i * 4] > 127;
+        if ((i === 0) === inside) hi[i] = t[i];
+        else lo[i] = t[i];
+      }
+    }
+  }
+  gl.uniform1i(uni.uProbe, 0);
+  const fit = [hi[0], lo[1], lo[2], lo[3], lo[4], lo[5]];
+  fits.set(c, fit);
+  return fit;
+}
+
 function draw(ctx, px, look, pose, opts) {
   if (state !== 'ok' || !gl || gl.isContextLost()) return;
   const p = pose || REST;
+  const fit = fitOf(look.a);
   gl.viewport(0, 0, px, px);
+  gl.uniform1fv(uni['uFit[0]'], fit);
   gl.clearColor(0, 0, 0, 0);
   gl.clear(gl.COLOR_BUFFER_BIT);
 
@@ -1336,7 +1356,6 @@ export function createClay(host, cfg, opts = {}) {
   const canvas = document.createElement('canvas');
   canvas.className = 'avatar-canvas';
   canvas.setAttribute('aria-hidden', 'true');
-  canvas.style.transform = `translateY(${((-100 * lift(frameOf(opts))) / (opts.bleed || 1)).toFixed(1)}%)`;
   host.append(canvas);
   const ctx = canvas.getContext('2d');
   const first = (CHAR[cfg.character] ?? 0);

@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  clayCanWearItem,
+  clayFitAccessories,
   formatClayAvatar,
   parseClayAvatar,
   type ClayAvatarConfig,
@@ -92,13 +94,16 @@ export function ClayAvatarDialog({
   const accessories = useMemo(
     () =>
       accessorySlots.flatMap((group) =>
-        group.items.slice(1).map((item) => ({
-          key: group.key as 'head' | 'face' | 'body',
-          id: item.id,
-          label: item.label,
-        })),
+        group.items
+          .slice(1)
+          .filter((item) => clayCanWearItem(draft.character, item.id))
+          .map((item) => ({
+            key: group.key as 'head' | 'face' | 'body',
+            id: item.id,
+            label: item.label,
+          })),
       ),
-    [],
+    [draft.character],
   );
 
   const selectStyle = (nextStyle: string) => {
@@ -117,7 +122,7 @@ export function ClayAvatarDialog({
     } else if (!clayCanWear(draft.character) && clayCanWear(nextCharacter)) {
       Object.assign(next, shelved.current);
     }
-    setDraft(next);
+    setDraft(clayFitAccessories(next));
   };
 
   const shuffle = () => {
