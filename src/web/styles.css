@@ -481,6 +481,7 @@ input[type='range']:disabled {
   flex: 1;
   min-height: 0;
   overflow: auto;
+  scrollbar-gutter: stable both-edges;
   scrollbar-width: thin;
   scrollbar-color: var(--border) transparent;
 }
