@@ -241,7 +241,8 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     if (editor && !editor.isDestroyed) editor.view.dispatch(editor.state.tr);
   }, [editor, placeholder]);
   function focus() {
-    if (editor && !editor.isDestroyed) editor.commands.focus(undefined, { scrollIntoView: false });
+    if (editor && !editor.isDestroyed)
+      editor.commands.focus(editor.isEmpty ? 'end' : undefined, { scrollIntoView: false });
   }
   function restoreFocus() {
     if (document.activeElement === document.body || form.current?.contains(document.activeElement))

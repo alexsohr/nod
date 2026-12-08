@@ -322,6 +322,16 @@ export function BotNav({
     event.preventDefault();
     onNavigate(path);
   };
+  const chatLink = (path: string) => (event: MouseEvent) => {
+    link(path)(event);
+    if (!event.defaultPrevented) return;
+    let frames = 30;
+    const focus = () => {
+      const handled = !window.dispatchEvent(new Event('nod:focus-composer', { cancelable: true }));
+      if (!handled && --frames > 0) requestAnimationFrame(focus);
+    };
+    requestAnimationFrame(focus);
+  };
   const openMenu = (bot: Bot, point: { x: number; y: number }) => setMenu({ bot, point });
   return (
     <nav className="bot-nav" aria-label="Chats">
@@ -337,7 +347,7 @@ export function BotNav({
         aria-label={['Chat with Nod', nodWorking ? 'working' : null, nodUnread ? 'unread' : null]
           .filter(Boolean)
           .join(', ')}
-        onClick={link('/')}
+        onClick={chatLink('/')}
       >
         <NodAvatar state={nodWorking ? 'working' : 'idle'} />
         <span className="bot-meta">
@@ -380,7 +390,7 @@ export function BotNav({
                     ]
                       .filter(Boolean)
                       .join(', ')}
-                    onClick={link(botPath(bot.id))}
+                    onClick={chatLink(botPath(bot.id))}
                     onContextMenu={(event) => {
                       event.preventDefault();
                       openMenu(bot, { x: event.clientX, y: event.clientY });

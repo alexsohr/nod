@@ -545,6 +545,15 @@ export function Chat({
   useEffect(() => {
     if (emptyChat) requestAnimationFrame(() => composer.current?.focus());
   }, [chat?.id, emptyChat]);
+  useEffect(() => {
+    const focus = (event: Event) => {
+      if (!visibleRef.current || !composer.current) return;
+      event.preventDefault();
+      composer.current.focus();
+    };
+    window.addEventListener('nod:focus-composer', focus);
+    return () => window.removeEventListener('nod:focus-composer', focus);
+  }, []);
   const sendQueue = useRef(Promise.resolve(true));
   const sendCount = useRef(0);
   const pendingSends = useRef(0);
