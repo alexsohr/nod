@@ -4,6 +4,7 @@ import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
 import {
   botAvatarSchema,
+  botGreetingLimit,
   botInstructionsLimit,
   botJobLimit,
   botName,
@@ -50,6 +51,7 @@ export const botCreate = z
     name: z.string(),
     job: z.string().trim().min(1).max(botJobLimit),
     instructions: z.string().trim().max(botInstructionsLimit).optional(),
+    greeting: z.string().trim().min(1).max(botGreetingLimit).optional(),
     model: modelSelectionInput.optional(),
   })
   .strict();
@@ -194,6 +196,7 @@ export function createBots(options: {
       name: string;
       job?: string;
       instructions?: string;
+      greeting?: string;
       avatar?: string;
       model?: ModelSelection;
     },
@@ -227,10 +230,16 @@ export function createBots(options: {
       ],
     );
     const thread = await activeThread(client, ownerId);
+    const job = profile.job?.trim() ?? '';
+    const greeting =
+      profile.greeting?.trim() ||
+      (job
+        ? `Hi, I’m ${name} — ${job.replace(/[.!?]+$/u, '')}. Want me to run a first check or adjust anything?`
+        : `Hi, I’m ${name}. What can I take off your plate?`);
     await client.query(
       `INSERT INTO messages(id,owner_id,role,text,thread_id,bot_id,created_at)
        VALUES($1,$2,'assistant',$3,$4,$5,clock_timestamp())`,
-      [randomUUID(), ownerId, `Hi, I’m ${name}. What can I take off your plate?`, thread.id, id],
+      [randomUUID(), ownerId, greeting, thread.id, id],
     );
     return id;
   }

@@ -102,13 +102,14 @@ const createSchema = timingSchema
   .extend({
     title: z.string().trim().min(1),
     prompt: z.string().trim().min(1),
+    botId: z.uuid().optional(),
     baselineObservation: verifiedObservationSchema.optional(),
     watch: watchSchema.optional(),
     model: modelSelectionInput.optional(),
   })
   .strict();
 const updateSchema = createSchema
-  .omit({ kind: true, watch: true, model: true })
+  .omit({ kind: true, watch: true, model: true, botId: true })
   .partial()
   .extend({
     kind: z.enum(['once', 'recurring']).optional(),
@@ -1264,6 +1265,17 @@ export function createSchedules(dependencies: ScheduleDependencies) {
     );
   }
 
+  async function activeBotName(client: Pick<Pool, 'query'>, id: string) {
+    const row = (
+      await client.query<{ name: string }>(
+        'SELECT name FROM bots WHERE id=$1 AND owner_id=$2 AND archived_at IS NULL',
+        [id, ownerId],
+      )
+    ).rows[0];
+    if (!row) throw invalid('Choose an active bot for this schedule.');
+    return row.name;
+  }
+
   function definition(row: {
     title: string;
     prompt: string;
@@ -1273,6 +1285,7 @@ export function createSchedules(dependencies: ScheduleDependencies) {
     runAt?: Date | string | null;
     enabled?: boolean;
     watch?: string[] | null;
+    botId?: string | null;
   }): Record<string, unknown> {
     return {
       title: row.title,
@@ -1283,13 +1296,22 @@ export function createSchedules(dependencies: ScheduleDependencies) {
       timeZone: row.timeZone,
       enabled: row.enabled ?? true,
       watch: row.watch ?? null,
+      ...(row.botId ? { botId: row.botId } : {}),
     };
   }
 
   async function prepareChange(action: string, args: Record<string, unknown>) {
     if (action === 'schedule_create') {
       const input = validateCreate(args);
-      return { input, before: null, changes: input, after: definition(input) };
+      const botName = input.botId ? await activeBotName(pool, input.botId) : undefined;
+      return {
+        input,
+        before: null,
+        changes: input,
+        after: definition(input),
+        revision: undefined as number | undefined,
+        ...(botName ? { botName } : {}),
+      };
     }
     const { id, ...fields } = args;
     const input =
@@ -1297,6 +1319,9 @@ export function createSchedules(dependencies: ScheduleDependencies) {
         ? { enabled: false }
         : updateSchema.parse(fields);
     const previous = await read(z.uuid().parse(id));
+    const botName = previous.botId
+      ? await activeBotName(pool, previous.botId).catch(() => undefined)
+      : undefined;
     return {
       input:
         action === 'schedule_pause' || action === 'schedule_cancel'
@@ -1307,6 +1332,7 @@ export function createSchedules(dependencies: ScheduleDependencies) {
       changes: input,
       after: definition(updateValue(previous, input)),
       revision: previous.revision,
+      ...(botName ? { botName } : {}),
     };
   }
 
@@ -1337,7 +1363,7 @@ export function createSchedules(dependencies: ScheduleDependencies) {
         `SELECT ${columns} FROM schedules WHERE owner_id=$1 AND enabled AND kind=$2
            AND cron IS NOT DISTINCT FROM $3 AND run_at IS NOT DISTINCT FROM $4::timestamptz AND time_zone=$5
            AND watch IS NOT DISTINCT FROM $8::jsonb
-           AND bot_id IS NOT DISTINCT FROM (SELECT u.bot_id FROM turns u WHERE u.id=$9::uuid AND u.owner_id=$1)
+           AND bot_id IS NOT DISTINCT FROM COALESCE($10::uuid, (SELECT u.bot_id FROM turns u WHERE u.id=$9::uuid AND u.owner_id=$1))
            AND (lower(btrim(title))=lower(btrim($6)) OR prompt=$7) ORDER BY created_at LIMIT 1`,
         [
           ownerId,
@@ -1349,6 +1375,7 @@ export function createSchedules(dependencies: ScheduleDependencies) {
           input.prompt,
           input.watch ? JSON.stringify(input.watch) : null,
           turnId,
+          input.botId ?? null,
         ],
       )
     ).rows[0];
@@ -1365,6 +1392,7 @@ export function createSchedules(dependencies: ScheduleDependencies) {
     const created = await transaction(async (client) => {
       await sourceProvenance(client, provenance);
       assertChange(provenance, input);
+      if (input.botId) await activeBotName(client, input.botId);
       const authorized = await authority(client, input, provenance);
       const key =
         planned ??
@@ -1389,7 +1417,7 @@ export function createSchedules(dependencies: ScheduleDependencies) {
         await client.query<ScheduleRow>(
           `INSERT INTO schedules(id,owner_id,title,prompt,kind,cron,run_at,time_zone,authority,baseline_observation,watch,model,default_key,bot_id)
            VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,
-             (SELECT u.bot_id FROM turns u WHERE u.id=$14::uuid AND u.owner_id=$2)) RETURNING ${columns}`,
+             COALESCE($15::uuid, (SELECT u.bot_id FROM turns u WHERE u.id=$14::uuid AND u.owner_id=$2))) RETURNING ${columns}`,
           [
             randomUUID(),
             ownerId,
@@ -1407,6 +1435,7 @@ export function createSchedules(dependencies: ScheduleDependencies) {
             input.model ? JSON.stringify(input.model) : null,
             key,
             provenance?.turnId ?? null,
+            input.botId ?? null,
           ],
         )
       ).rows[0]!;

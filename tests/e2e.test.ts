@@ -664,7 +664,9 @@ test(
         assert.equal((await nod.state()).bots.find(({ id }) => id === scout.id)?.name, 'Atlas');
         await nod.api('PATCH', `/api/bots/${scout.id}`, { name: 'Scout' });
 
-        await reply('call: bot {"action":"create","name":"Mint","job":"budgets"}');
+        await reply(
+          'call: bot {"action":"create","name":"Mint","job":"budgets","greeting":"Hi, I’m Mint. I’m set up to track your budgets—want me to run a first check?"}',
+        );
         assert.equal(
           (await nod.state()).bots.find(({ name }) => name === 'Mint'),
           undefined,
@@ -672,6 +674,23 @@ test(
         await answerPending(true);
         const mint = (await nod.state()).bots.find(({ name }) => name === 'Mint');
         assert.ok(mint);
+        assert.equal(
+          (await chat(mint.id))[0]?.text,
+          'Hi, I’m Mint. I’m set up to track your budgets—want me to run a first check?',
+        );
+
+        await reply(
+          `call: nod {"action":"schedule_create","args":{"title":"budget check","prompt":"Check budgets","kind":"recurring","cron":"0 9 * * *","timeZone":"UTC","botId":"${mint.id}"}}`,
+        );
+        await answerPending(true);
+        assert.deepEqual(
+          await nod.query("SELECT bot_id FROM schedules WHERE title='budget check'"),
+          [{ bot_id: mint.id }],
+        );
+        assert.match(
+          await reply(`call: nod {"action":"schedule_list","args":{"botId":"${mint.id}"}}`),
+          /budget check/,
+        );
 
         await reply(`call: bot {"action":"delete","id":"${mint.id}"}`);
         assert.ok((await nod.state()).bots.find(({ id }) => id === mint.id));
@@ -704,9 +723,15 @@ test(
           await reply('call: nod {"action":"schedule_list","args":{}}'),
           /water the plants/,
         );
-        assert.match(
-          await reply(`call: nod {"action":"schedule_pause","args":{"id":"${water!.id}"}}`),
-          /belongs to another chat/,
+        await reply(`call: nod {"action":"schedule_pause","args":{"id":"${water!.id}"}}`);
+        assert.deepEqual(
+          await nod.query('SELECT enabled FROM schedules WHERE id=$1', [water!.id]),
+          [{ enabled: true }],
+        );
+        await answerPending(true);
+        assert.deepEqual(
+          await nod.query('SELECT enabled FROM schedules WHERE id=$1', [water!.id]),
+          [{ enabled: false }],
         );
         await nod.send('schedule: water the plants', { botId: pip.id });
         await nod.settle();

@@ -13,7 +13,7 @@ You don't need bots. If you never add one, Nod works exactly as before.
 
 Select **+** at the top of the sidebar, give the bot a name, pick an avatar and select **Create**. Its chat opens with a short hello from the bot, so you can tell it what to do. A new bot starts on the same model as Nod until you pick another in its settings.
 
-You can also ask Nod or any bot in chat, for example "Make me a bot called Penny that tracks my bills."
+You can also ask Nod or any bot in chat, for example "Make me a bot called Penny that tracks my bills and sends a weekly Monday 9am summary." When created from chat, the bot opens with a tailored hello reflecting its job, and any schedule you asked for is activated right away in that bot's chat.
 
 ## Talk to a bot
 
@@ -25,17 +25,17 @@ Bots don't hand work to each other. To ask a bot for something, write in its cha
 
 Each bot writes only its own things and can read everyone's, Nod's included.
 
-| Its own   | What it holds                                                                                                                                                                                                                              |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Memory    | What it learns in its chat is saved in your one [memory](/use/memory/) as its notes. Every bot reads every note, and each note's details show the chat it came from. Only that bot, or you in **Settings > Memory**, can change its notes. |
-| Folder    | Its files in the [workspace](/use/workspace/) live in `bots/<id>`. Other bots can read and copy them, but not change them.                                                                                                                 |
-| Team note | A short note in the workspace's `team` folder on what you asked it, what it owns and what it found. Ask any bot "What is Penny working on?" and it checks Penny's live status and note.                                                    |
+| Its own   | What it holds                                                                                                                                                                                                                                                                                                                                                                                                              |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Memory    | What it learns from your own messages in its chat is saved in your one [memory](/use/memory/) as its notes. Every bot reads every note, and each note's details show the chat it came from. Only that bot, or you in **Settings > Memory**, can change its notes. Memory never saves app content automatically; synced context from apps goes in the bot's workspace folder and team note below, which every bot can read. |
+| Folder    | Its files in the [workspace](/use/workspace/) live in `bots/<id>`. Nod and every other bot can read and copy them (including any synced notes or briefings), but not change them.                                                                                                                                                                                                                                          |
+| Team note | A short note in the workspace's `team` folder on what you asked it, what it owns, its output files and what it found. Ask any bot "What is Penny working on?" and it checks Penny's live status and note.                                                                                                                                                                                                                  |
 
 Your apps, Vault, rules and settings are shared: bots use them with the same [approvals](/trust/approvals/) as Nod.
 
 ## Change a bot
 
-Select the name at the top of a bot's chat to open its settings: avatar, name, model and instructions. Select **Instructions** to read and edit them in full. To change only its name and avatar, right-click it in the sidebar and select **Edit nod**. An avatar is an emoji, or an image you upload or generate. You can also ask Nod or any bot in chat, for example "Rename Scout to Atlas" or "Tell Penny to keep answers short." Instructions guide a bot and never approve an action.
+Select the name at the top of a bot's chat to open its settings: avatar, name, model and instructions. Select **Instructions** to read and edit them in full. To change only its name and avatar, right-click it in the sidebar and select **Edit nod**. An avatar is an emoji, or an image you upload or generate. You can also ask Nod or any bot in chat, for example "Rename Scout to Atlas", "Tell Penny to keep answers short", or "Pause Penny's Monday summary." Instructions guide a bot and never approve an action.
 
 ## Remove a bot
 

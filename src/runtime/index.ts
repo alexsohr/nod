@@ -1063,7 +1063,7 @@ export function createAgentRuntime(dependencies: {
         ]
           .filter(
             (tool) =>
-              (tool.name !== 'bot' || (!context.background && !context.taskContext)) &&
+              (tool.name !== 'bot' || !context.background || Boolean(context.taskContext)) &&
               (!context.proactivity ||
                 ['read_source', 'proactive_issue', 'memory', 'task', 'ask_user'].includes(
                   tool.name,

@@ -59,36 +59,23 @@ export function createPersonalService(dependencies: PersonalDependencies) {
     turnId?: string,
     client?: PoolClient,
   ) {
-    const kind = ['schedule_update', 'schedule_pause', 'schedule_cancel'].includes(action)
-      ? 'schedules'
-      : action === 'model_select' && args.scope === 'schedule'
-        ? 'schedules'
-        : action === 'model_select' && args.scope === 'task'
-          ? 'tasks'
-          : undefined;
-    if (!kind || !turnId) return;
+    if (!(action === 'model_select' && args.scope === 'task') || !turnId) return;
     const id = z.uuid().safeParse(args.id);
     if (!id.success)
-      throw Object.assign(
-        new Error(`Choose a ${kind === 'schedules' ? 'schedule' : 'task'} by its id.`),
-        {
-          statusCode: 400,
-        },
-      );
+      throw Object.assign(new Error('Choose a task by its id.'), {
+        statusCode: 400,
+      });
     const { rows } = await (client ?? pool).query<{ own: boolean }>(
-      `SELECT t.bot_id IS NOT DISTINCT FROM u.bot_id AS own FROM ${kind} t
+      `SELECT t.bot_id IS NOT DISTINCT FROM u.bot_id AS own FROM tasks t
        JOIN turns u ON u.id=$3 AND u.owner_id=t.owner_id WHERE t.owner_id=$1 AND t.id=$2::uuid`,
       [ownerId, id.data, turnId],
     );
     if (!rows.length)
-      throw Object.assign(new Error(`${kind === 'schedules' ? 'Schedule' : 'Task'} not found.`), {
+      throw Object.assign(new Error('Task not found.'), {
         statusCode: 404,
       });
     if (!rows[0]!.own)
-      throw Object.assign(
-        new Error(`That ${kind === 'schedules' ? 'schedule' : 'task'} belongs to another chat.`),
-        { statusCode: 403 },
-      );
+      throw Object.assign(new Error('That task belongs to another chat.'), { statusCode: 403 });
   }
   const searchHistory = createHistorySearch({ pool, ownerId });
   const learnedSkills = dependencies.learnedSkills;
@@ -299,7 +286,11 @@ export function createPersonalService(dependencies: PersonalDependencies) {
     }
     await assertOwnTarget(action, args, provenance?.turnId, options?.client);
     if (action === 'schedule_list') {
-      const chat = await turnChat(provenance?.turnId, options?.client ?? pool);
+      const requested = args.botId !== undefined ? z.uuid().parse(args.botId) : undefined;
+      const chat =
+        requested !== undefined
+          ? requested
+          : await turnChat(provenance?.turnId, options?.client ?? pool);
       return (await schedules.list()).filter((schedule) => (schedule.botId ?? null) === chat);
     }
     if (action === 'schedule_record_observation')
