@@ -1173,6 +1173,15 @@ let uni = {};
 let state = 'untried';
 const MAX = 720;
 const active = new Set();
+const availabilityListeners = new Set();
+
+const isAvailable = () => state === 'ok' && Boolean(gl) && !gl.isContextLost();
+
+function setState(next) {
+  if (state === next) return;
+  state = next;
+  for (const listener of availabilityListeners) listener();
+}
 
 function setupProgram() {
   uni = {};
@@ -1199,7 +1208,7 @@ function setupProgram() {
 }
 
 function init() {
-  if (state !== 'untried') return state === 'ok' || state === 'lost';
+  if (state !== 'untried') return isAvailable();
   state = 'failed';
   try {
     glCanvas = document.createElement('canvas');
@@ -1208,15 +1217,15 @@ function init() {
     if (!gl) return false;
     glCanvas.addEventListener('webglcontextlost', (event) => {
       event.preventDefault();
-      state = 'lost';
+      setState('lost');
     });
     glCanvas.addEventListener('webglcontextrestored', () => {
       try {
         setupProgram();
-        state = 'ok';
+        setState('ok');
         for (const redraw of active) redraw();
       } catch (err) {
-        state = 'failed';
+        setState('failed');
         console.error('Clay renderer restore failed:', err);
       }
     });
@@ -1225,10 +1234,17 @@ function init() {
   } catch (err) {
     console.error('Clay renderer unavailable:', err);
   }
-  return state === 'ok';
+  return isAvailable();
 }
 
 export const clayAvailable = () => init();
+
+export function subscribeClayAvailability(listener) {
+  availabilityListeners.add(listener);
+  return () => {
+    availabilityListeners.delete(listener);
+  };
+}
 
 const REST = restPose();
 // The view: centre x, centre y and zoom. It centres the bare body and leaves
@@ -1282,15 +1298,23 @@ function fitOf(c) {
     }
   }
   gl.uniform1i(uni.uProbe, 0);
+  if (gl.isContextLost()) return null;
   const fit = [hi[0], lo[1], lo[2], lo[3], lo[4], lo[5]];
   fits.set(c, fit);
   return fit;
 }
 
 function draw(ctx, px, look, pose, opts) {
-  if (state !== 'ok' || !gl || gl.isContextLost()) return;
+  if (state !== 'ok' || !gl || gl.isContextLost()) {
+    if (state === 'ok') setState('lost');
+    return;
+  }
   const p = pose || REST;
   const fit = fitOf(look.a);
+  if (!fit || gl.isContextLost()) {
+    setState('lost');
+    return;
+  }
   gl.viewport(0, 0, px, px);
   gl.uniform1fv(uni['uFit[0]'], fit);
   gl.clearColor(0, 0, 0, 0);
@@ -1337,6 +1361,10 @@ function draw(ctx, px, look, pose, opts) {
   gl.uniform1f(uni.uGround, opts.ground ? Math.max(0.35, 1 - p.bob / 14) : 0);
   gl.uniform1f(uni.uGhost, opts.ghost ? 0.8 : 0);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
+  if (gl.isContextLost()) {
+    setState('lost');
+    return;
+  }
 
   ctx.clearRect(0, 0, px, px);
   ctx.drawImage(glCanvas, 0, MAX - px, px, px, 0, 0, px, px);

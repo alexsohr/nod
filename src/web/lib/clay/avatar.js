@@ -22,9 +22,9 @@
 
 import { Rig, STATES, THINKING_VARIANTS, restPose, ticker } from './rig.js';
 import { CHARACTERS, STYLES, styleOf, HEAD, FACE, BODY } from './catalog.js';
-import { createClay, clayAvailable } from './clay.js';
+import { createClay, clayAvailable, subscribeClayAvailability } from './clay.js';
 
-export { STATES, THINKING_VARIANTS, STYLES, styleOf, clayAvailable };
+export { STATES, THINKING_VARIANTS, STYLES, styleOf, clayAvailable, subscribeClayAvailability };
 
 const labels = (obj) => Object.entries(obj).map(([id, label]) => ({ id, label }));
 

@@ -40,6 +40,7 @@ export function createAvatar(
   },
 ): ClayAvatarInstance;
 export function clayAvailable(): boolean;
+export function subscribeClayAvailability(listener: () => void): () => void;
 export const OPTIONS: ClayOptionGroup[];
 export const STYLES: Record<string, string>;
 export function styleOf(character: string): string;

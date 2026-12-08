@@ -1,7 +1,7 @@
 import { useRef } from 'react';
 import { avatarUpload, type BotStatus } from '../../shared/bots';
 import { defaultNodClayAvatar, parseClayAvatar } from '../../shared/clay-avatar';
-import { clayAvailable, clayStateOf, type ClayAvatarState } from '../lib/clay-avatar';
+import { clayStateOf, useClayAvailable, type ClayAvatarState } from '../lib/clay-avatar';
 import { BrandMark } from './brand';
 import { ClayAvatar } from './clay-avatar';
 
@@ -30,7 +30,8 @@ export function NodAvatar({
   paused?: boolean;
   bleed?: number;
 }) {
-  if (clayAvailable()) {
+  const available = useClayAvailable();
+  if (available) {
     return (
       <span className={`av av-${size} av-clay`} aria-hidden="true">
         <ClayAvatar
@@ -83,6 +84,7 @@ export function BotAvatar({
   paused?: boolean;
   bleed?: number;
 }) {
+  const available = useClayAvailable();
   const clay = parseClayAvatar(avatar);
   const image = avatarUpload(avatar) ? avatar : '';
   const rawGlyph = avatar && !avatar.startsWith('clay:') ? avatar : '';
@@ -90,7 +92,7 @@ export function BotAvatar({
   const changeKey = useChangeKey(clay ? 'clay' : image || glyph);
   const changed = changeKey && !clay ? ' av-changed' : '';
 
-  if (clay && clayAvailable()) {
+  if (clay && available) {
     return (
       <span className={`av av-${size} av-clay`} aria-hidden="true">
         <ClayAvatar

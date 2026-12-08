@@ -17,7 +17,7 @@ import { botEmojis, botInstructionsLimit, botNameLimit } from '../../shared/bots
 import { defaultNodClayAvatar, parseClayAvatar, pickBotClayAvatar } from '../../shared/clay-avatar';
 import { api, errorMessage } from '../lib/api';
 import { botActivity, botLine, botPath, type Bot } from '../lib/bots';
-import { clayAvailable, clayRoles } from '../lib/clay-avatar';
+import { clayAvailable, clayRoles, useClayAvailable } from '../lib/clay-avatar';
 import { useDateFormat } from '../lib/date-format';
 import { scheduleDate, scheduleLabel } from '../lib/schedules';
 import { schedulesPath } from '../lib/schedule-reconciliation';
@@ -715,9 +715,10 @@ function AvatarMenu({
       .catch((cause) => toast(errorMessage(cause)))
       .finally(() => setBusy(false));
   };
+  const available = useClayAvailable();
   return (
     <div className="avatar-menu" role="dialog" aria-label="Change avatar">
-      {onCustomize && clayAvailable() && (
+      {onCustomize && available && (
         <Button
           type="button"
           variant="secondary"
@@ -800,6 +801,7 @@ function AvatarField({
   size?: 'lg' | 'hero';
   onPick(next: string): Promise<unknown> | void;
 }) {
+  const available = useClayAvailable();
   const [menuOpen, setMenuOpen] = useState(false);
   const [clayOpen, setClayOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -838,7 +840,7 @@ function AvatarField({
         aria-expanded={menuOpen || clayOpen}
         aria-label="Change avatar"
         onClick={() => {
-          if (clayAvailable()) {
+          if (available) {
             setError('');
             setClayOpen(true);
           } else {
@@ -846,7 +848,7 @@ function AvatarField({
           }
         }}
         onContextMenu={(event) => {
-          if (!clayAvailable()) return;
+          if (!available) return;
           event.preventDefault();
           setMenuOpen(true);
         }}
@@ -901,6 +903,7 @@ function AvatarField({
 }
 
 export function NewBotDialog({ bots, onCreated }: { bots: Bot[]; onCreated(bot: Bot): void }) {
+  const available = useClayAvailable();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState('');
   const [avatar, setAvatar] = useState('');
@@ -948,7 +951,7 @@ export function NewBotDialog({ bots, onCreated }: { bots: Bot[]; onCreated(bot: 
       setBusy(false);
     }
   }
-  if (clayAvailable()) {
+  if (available) {
     const fallback = parseClayAvatar(avatar) ?? defaultNodClayAvatar;
     return (
       <ClayAvatarDialog
