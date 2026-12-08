@@ -1,8 +1,8 @@
 import { useEffect, useRef } from 'react';
 import type { ClayAvatarConfig } from '../../shared/clay-avatar';
 import {
-  clayAvailable,
   createAvatar,
+  useClayAvailable,
   type ClayAvatarInstance,
   type ClayAvatarState,
 } from '../lib/clay-avatar';
@@ -34,6 +34,7 @@ export function ClayAvatar({
   className?: string;
   title?: string;
 }) {
+  const available = useClayAvailable();
   const hostRef = useRef<HTMLSpanElement>(null);
   const avatarRef = useRef<ClayAvatarInstance | null>(null);
   const initialConfig = useRef(config);
@@ -48,7 +49,7 @@ export function ClayAvatar({
 
   useEffect(() => {
     const host = hostRef.current;
-    if (!host || !clayAvailable()) return;
+    if (!host || !available) return;
     const current = initialConfig.current;
     prevKey.current = `${current.character}:${current.color}:${current.head}:${current.face}:${current.body}`;
     const instance = createAvatar(
@@ -61,7 +62,7 @@ export function ClayAvatar({
       instance.destroy();
       avatarRef.current = null;
     };
-  }, [animated, ground, ghost, bleed]);
+  }, [available, animated, ground, ghost, bleed]);
 
   useEffect(() => {
     const instance = avatarRef.current;

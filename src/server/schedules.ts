@@ -1219,6 +1219,7 @@ export function createSchedules(dependencies: ScheduleDependencies) {
     const input = updateSchema.parse(raw);
     if (!Object.keys(input).length) throw invalid('Choose a schedule detail to update.');
     const previous = await read(id, client);
+    if (previous.botId) await activeBotName(client ?? pool, previous.botId);
     assertRevision(previous, expectedRevision);
     updateValue(previous, input);
     return input;
@@ -1272,7 +1273,8 @@ export function createSchedules(dependencies: ScheduleDependencies) {
         [id, ownerId],
       )
     ).rows[0];
-    if (!row) throw invalid('Choose an active bot for this schedule.');
+    if (!row)
+      throw Object.assign(invalid('Choose an active bot for this schedule.'), { notRun: true });
     return row.name;
   }
 
@@ -1319,9 +1321,7 @@ export function createSchedules(dependencies: ScheduleDependencies) {
         ? { enabled: false }
         : updateSchema.parse(fields);
     const previous = await read(z.uuid().parse(id));
-    const botName = previous.botId
-      ? await activeBotName(pool, previous.botId).catch(() => undefined)
-      : undefined;
+    const botName = previous.botId ? await activeBotName(pool, previous.botId) : undefined;
     return {
       input:
         action === 'schedule_pause' || action === 'schedule_cancel'
@@ -1524,6 +1524,7 @@ export function createSchedules(dependencies: ScheduleDependencies) {
         )
       ).rows[0];
       if (!previous) throw Object.assign(new Error('Schedule not found.'), { statusCode: 404 });
+      if (previous.botId) await activeBotName(client, previous.botId);
       assertRevision(previous, provenance?.expectedRevision ?? expectedRevision);
       if (!previous.enabled && input.enabled === false && Object.keys(input).length === 1)
         return previous;

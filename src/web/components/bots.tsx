@@ -258,47 +258,95 @@ function BotScroll({ children }: { children: ReactNode }) {
 }
 
 function EditBotDialog({ bot, onClose }: { bot: Bot; onClose(): void }) {
+  const available = useClayAvailable();
   const [open, setOpen] = useState(true);
+  const [name, setName] = useState(bot.name);
+  const [avatar, setAvatar] = useState(bot.avatar);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  async function save(nextName: string, nextAvatar: string) {
+    const trimmed = nextName.trim();
+    if (busy || !trimmed) return;
+    const change = {
+      ...(trimmed !== bot.name && { name: trimmed }),
+      ...(nextAvatar !== bot.avatar && { avatar: nextAvatar }),
+    };
+    if (!Object.keys(change).length) {
+      setOpen(false);
+      onClose();
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      await changeBot(bot.id, change);
+      toast(`Saved ${trimmed}`);
+      setOpen(false);
+      onClose();
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+  if (available) {
+    return (
+      <ClayAvatarDialog
+        open={open}
+        mode="edit"
+        initialName={name}
+        avatar={avatar}
+        fallbackAvatar={parseClayAvatar(avatar) ?? defaultNodClayAvatar}
+        busy={busy}
+        error={error}
+        onClearError={() => setError('')}
+        onOpenChange={(next) => {
+          setOpen(next);
+          if (!next) onClose();
+        }}
+        onSubmit={({ name: nextName, avatar: nextAvatar }) => save(nextName, nextAvatar)}
+      />
+    );
+  }
   return (
-    <ClayAvatarDialog
+    <Dialog
       open={open}
-      mode="edit"
-      initialName={bot.name}
-      avatar={bot.avatar}
-      fallbackAvatar={parseClayAvatar(bot.avatar) ?? defaultNodClayAvatar}
-      busy={busy}
-      error={error}
-      onClearError={() => setError('')}
       onOpenChange={(next) => {
+        if (busy) return;
         setOpen(next);
         if (!next) onClose();
       }}
-      onSubmit={async ({ name, avatar }) => {
-        const change = {
-          ...(name !== bot.name && { name }),
-          ...(avatar !== bot.avatar && { avatar }),
-        };
-        if (!Object.keys(change).length) {
-          setOpen(false);
-          onClose();
-          return;
-        }
-        setBusy(true);
-        setError('');
-        try {
-          await changeBot(bot.id, change);
-          toast(`Saved ${name}`);
-          setOpen(false);
-          onClose();
-        } catch (cause) {
-          setError(errorMessage(cause));
-        } finally {
-          setBusy(false);
-        }
-      }}
-    />
+    >
+      <DialogContent className="new-bot-dialog" aria-describedby={undefined}>
+        <DialogTitle>Edit {bot.name}</DialogTitle>
+        <form
+          autoComplete="off"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void save(name, avatar);
+          }}
+        >
+          <div className="new-bot-identity">
+            <AvatarField name={name.trim() || bot.name} avatar={avatar} onPick={setAvatar} />
+            <Input
+              aria-label="Name"
+              placeholder="Name"
+              value={name}
+              maxLength={botNameLimit}
+              disabled={busy}
+              onChange={(event) => {
+                setName(event.target.value);
+                setError('');
+              }}
+            />
+          </div>
+          {error && <Notice kind="error">{error}</Notice>}
+          <Button type="submit" disabled={busy || !name.trim()}>
+            {busy ? 'Saving…' : 'Save'}
+          </Button>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -830,6 +878,12 @@ function AvatarField({
       window.removeEventListener('keydown', key, true);
     };
   }, [menuOpen]);
+  useEffect(() => {
+    if (!available && clayOpen && !bot) {
+      setClayOpen(false);
+      setMenuOpen(true);
+    }
+  }, [available, clayOpen, bot]);
   const fallback = parseClayAvatar(avatar) ?? defaultNodClayAvatar;
   return (
     <span className="avatar-wrap" ref={root}>
@@ -868,36 +922,36 @@ function AvatarField({
           onClose={closeMenu}
         />
       )}
-      {bot ? (
-        clayOpen && <EditBotDialog bot={bot} onClose={() => setClayOpen(false)} />
-      ) : (
-        <ClayAvatarDialog
-          open={clayOpen}
-          mode="edit"
-          title={`Edit ${name}`}
-          initialName={name}
-          canEditName={false}
-          avatar={avatar}
-          fallbackAvatar={fallback}
-          busy={busy}
-          error={error}
-          onClearError={() => setError('')}
-          onOpenChange={setClayOpen}
-          onSubmit={async ({ avatar: next }) => {
-            setBusy(true);
-            setError('');
-            try {
-              await onPick(next);
-              toast('Avatar updated');
-              setClayOpen(false);
-            } catch (cause) {
-              setError(errorMessage(cause));
-            } finally {
-              setBusy(false);
-            }
-          }}
-        />
-      )}
+      {bot
+        ? clayOpen && <EditBotDialog bot={bot} onClose={() => setClayOpen(false)} />
+        : available && (
+            <ClayAvatarDialog
+              open={clayOpen}
+              mode="edit"
+              title={`Edit ${name}`}
+              initialName={name}
+              canEditName={false}
+              avatar={avatar}
+              fallbackAvatar={fallback}
+              busy={busy}
+              error={error}
+              onClearError={() => setError('')}
+              onOpenChange={setClayOpen}
+              onSubmit={async ({ avatar: next }) => {
+                setBusy(true);
+                setError('');
+                try {
+                  await onPick(next);
+                  toast('Avatar updated');
+                  setClayOpen(false);
+                } catch (cause) {
+                  setError(errorMessage(cause));
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            />
+          )}
     </span>
   );
 }

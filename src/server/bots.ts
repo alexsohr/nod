@@ -61,7 +61,11 @@ export const botDelete = z.object({ id: z.uuid() }).strict();
 type BotChange = z.infer<typeof botChange>;
 
 function failure(message: string, statusCode = 400, code?: string) {
-  return Object.assign(new Error(message), { statusCode, ...(code ? { code } : {}) });
+  return Object.assign(new Error(message), {
+    statusCode,
+    notRun: true,
+    ...(code ? { code } : {}),
+  });
 }
 
 const statusOf = (status: string | null): BotStatus =>
@@ -190,6 +194,16 @@ export function createBots(options: {
     await localArtifacts.retainArtifacts([upload], client);
   }
 
+  function checkModel(model: ModelSelection) {
+    try {
+      options.validateModel?.(model);
+    } catch (error) {
+      throw Object.assign(error instanceof Error ? error : new Error(String(error)), {
+        notRun: true,
+      });
+    }
+  }
+
   async function create(
     client: PoolClient,
     profile: {
@@ -214,7 +228,7 @@ export function createBots(options: {
     } else await keepAvatar(client, avatar);
     const model = profile.model ?? options.nodModel?.();
     if (!model) throw failure('Connect a model in Settings before you add a bot.', 409);
-    options.validateModel?.(model);
+    checkModel(model);
     const id = randomUUID();
     await client.query(
       `INSERT INTO bots(id,owner_id,name,job,instructions,avatar,model,uid)
@@ -252,7 +266,7 @@ export function createBots(options: {
     if (!current.rowCount) throw failure('This bot was removed.', 404);
     const name = change.name === undefined ? undefined : await freeName(client, change.name, id);
     if (change.avatar) await keepAvatar(client, change.avatar);
-    if (change.model) options.validateModel?.(change.model);
+    if (change.model) checkModel(change.model);
     await client.query(
       `UPDATE bots SET name=COALESCE($3,name),job=COALESCE($4,job),instructions=COALESCE($5,instructions),
          avatar=COALESCE($6,avatar),model=COALESCE($7::jsonb,model),updated_at=now()

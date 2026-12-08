@@ -374,10 +374,14 @@ async function serve() {
     configured: true,
     async curate(request: { task: string; input: object }) {
       const input = request.input as {
+        purpose?: string;
         action?: { name?: string };
         userMessages?: Array<{ text: string; canAuthorize?: boolean }>;
       };
-      if (request.task !== 'review' || !input.action) return undefined;
+      if (request.task !== 'review') return undefined;
+      if (input.purpose === 'confirmation')
+        return { text: 'Confirm this action?', action: 'Confirm', decline: 'Cancel' };
+      if (!input.action) return undefined;
       const said = input.userMessages ?? [];
       const asks = {
         NOD_schedule_pause: /^pause my synthetic/i,

@@ -1692,19 +1692,34 @@ async function initializeApplication(
             );
           }, pool)
         : botWrite
-          ? withTurnLock(turnLock, async (client) => {
-              if (action === 'NOD_bot_create') {
-                const id = await bots.create(client, botCreate.parse(args));
-                afterCommit(client, refresh);
-                return { id, name: (await bots.get(client, id)).name };
-              }
-              const id = z.uuid().parse(args.id);
-              const { id: _id, ...change } = args;
-              await bots.update(client, id, botChange.parse(change));
-              afterCommit(client, refresh);
-              const { avatar: _avatar, ...updated } = await bots.get(client, id);
-              return updated;
-            })
+          ? transaction(
+              async (client) => {
+                if ((await lockThread(client)).id !== provenance.threadId)
+                  throw Object.assign(
+                    new Error('The instruction conversation is no longer active.'),
+                    { notRun: true },
+                  );
+                return withTurnLock(
+                  turnLock,
+                  async (locked) => {
+                    if (action === 'NOD_bot_create') {
+                      const id = await bots.create(locked, botCreate.parse(args));
+                      afterCommit(locked, refresh);
+                      return { id, name: (await bots.get(locked, id)).name };
+                    }
+                    const id = z.uuid().parse(args.id);
+                    const { id: _id, ...change } = args;
+                    await bots.update(locked, id, botChange.parse(change));
+                    afterCommit(locked, refresh);
+                    const { avatar: _avatar, ...updated } = await bots.get(locked, id);
+                    return updated;
+                  },
+                  client,
+                );
+              },
+              pool,
+              provenance.signal,
+            )
           : action === 'NOD_browser'
             ? replayBrowserStep(args, provenance)
             : action === 'NOD_vault_allow'
