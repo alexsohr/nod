@@ -179,6 +179,8 @@ function ContextMenu({
   );
 }
 
+const navBleed = 1.4;
+
 function dotColor(avatar: string) {
   const clay = avatar ? parseClayAvatar(avatar) : defaultNodClayAvatar;
   return clay ? { ['--bot-dot' as string]: clayRoles(clay.color).base } : undefined;
@@ -455,7 +457,11 @@ export function BotNav({
             .join(', ')}
           onClick={chatLink('/')}
         >
-          <NodAvatar state={nodWorking ? 'working' : 'idle'} paused={!nodWorking} />
+          <NodAvatar
+            state={nodWorking ? 'working' : 'idle'}
+            paused={!nodWorking}
+            bleed={navBleed}
+          />
           <span className="bot-meta">
             <span className="bot-name">Nod</span>
             <span className={`bot-sub${nodUnread ? ' bot-sub-unread' : ''}`}>
@@ -529,6 +535,7 @@ export function BotNav({
                           avatar={bot.avatar}
                           status={bot.status}
                           paused={bot.status === 'idle'}
+                          bleed={navBleed}
                         />
                         <span className="bot-meta">
                           <span className="bot-name">{bot.name}</span>

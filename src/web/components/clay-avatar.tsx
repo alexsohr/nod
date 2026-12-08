@@ -15,6 +15,7 @@ export function ClayAvatar({
   paused = false,
   ground = false,
   ghost = false,
+  bleed = 1,
   pokeable = false,
   instant = false,
   className = '',
@@ -27,6 +28,7 @@ export function ClayAvatar({
   paused?: boolean;
   ground?: boolean;
   ghost?: boolean;
+  bleed?: number;
   pokeable?: boolean;
   instant?: boolean;
   className?: string;
@@ -52,14 +54,14 @@ export function ClayAvatar({
     const instance = createAvatar(
       host,
       { ...current, state: initialState.current },
-      { animated, paused: initialPaused.current, ground, ghost },
+      { animated, paused: initialPaused.current, ground, ghost, bleed },
     );
     avatarRef.current = instance;
     return () => {
       instance.destroy();
       avatarRef.current = null;
     };
-  }, [animated, ground, ghost]);
+  }, [animated, ground, ghost, bleed]);
 
   useEffect(() => {
     const instance = avatarRef.current;
@@ -88,7 +90,11 @@ export function ClayAvatar({
     <span
       ref={hostRef}
       className={`clay-avatar${pokeable ? ' clay-avatar-pokeable' : ''}${className ? ` ${className}` : ''}`}
-      style={{ width: size, height: size }}
+      style={{
+        width: size * bleed,
+        height: size * bleed,
+        margin: bleed === 1 ? undefined : (size * (1 - bleed)) / 2,
+      }}
       title={title}
       onPointerDown={pokeable ? () => avatarRef.current?.poke() : undefined}
     />

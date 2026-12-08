@@ -21,12 +21,14 @@ export function NodAvatar({
   ground = false,
   pokeable = false,
   paused = false,
+  bleed,
 }: {
   size?: Size;
   state?: ClayAvatarState;
   ground?: boolean;
   pokeable?: boolean;
   paused?: boolean;
+  bleed?: number;
 }) {
   if (clayAvailable()) {
     return (
@@ -38,6 +40,7 @@ export function NodAvatar({
           ground={ground}
           pokeable={pokeable}
           paused={paused}
+          bleed={bleed}
         />
       </span>
     );
@@ -68,6 +71,7 @@ export function BotAvatar({
   ground = false,
   pokeable = false,
   paused = false,
+  bleed,
 }: {
   name: string;
   avatar: string;
@@ -77,6 +81,7 @@ export function BotAvatar({
   ground?: boolean;
   pokeable?: boolean;
   paused?: boolean;
+  bleed?: number;
 }) {
   const clay = parseClayAvatar(avatar);
   const image = avatarUpload(avatar) ? avatar : '';
@@ -95,6 +100,7 @@ export function BotAvatar({
           ground={ground}
           pokeable={pokeable}
           paused={paused}
+          bleed={bleed}
           instant
         />
       </span>

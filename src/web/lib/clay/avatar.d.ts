@@ -31,7 +31,13 @@ export interface ClayOptionGroup {
 export function createAvatar(
   host: HTMLElement,
   config: ClayAvatarConfig & { state?: ClayAvatarState },
-  options?: { animated?: boolean; paused?: boolean; ground?: boolean; ghost?: boolean },
+  options?: {
+    animated?: boolean;
+    paused?: boolean;
+    ground?: boolean;
+    ghost?: boolean;
+    bleed?: number;
+  },
 ): ClayAvatarInstance;
 export function clayAvailable(): boolean;
 export const OPTIONS: ClayOptionGroup[];

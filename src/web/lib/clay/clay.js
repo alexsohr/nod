@@ -1273,6 +1273,11 @@ const GHOST = { base: '#b4b4b4', shade: '#9a9a9a', light: PAPER, line: INK, onLi
 // the floor to a typical crown, as a share of the box height.
 const FLOOR = -0.72 / 1.07, CROWN = 0.58 / 1.07;
 const lift = ([, y, zoom]) => (y + zoom - CROWN - (FLOOR - (y - zoom))) / (4 * zoom);
+const frameOf = (opts) => opts.ground ? FRAME_GROUND : FRAME;
+const viewOf = (opts) => {
+  const [x, y, zoom] = frameOf(opts);
+  return [x, y, zoom * (opts.bleed || 1)];
+};
 
 function draw(ctx, px, look, pose, opts) {
   if (state !== 'ok' || !gl || gl.isContextLost()) return;
@@ -1284,7 +1289,7 @@ function draw(ctx, px, look, pose, opts) {
   // The ghosted character of an accessory tile is a plain grey, whatever colour the agent is.
   const c = opts.ghost ? GHOST : roles(look.color);
   gl.uniform2f(uni.uRes, px, px);
-  gl.uniform3fv(uni.uView, opts.ground ? FRAME_GROUND : FRAME);
+  gl.uniform3fv(uni.uView, viewOf(opts));
   gl.uniform1i(uni.uCA, look.a);
   gl.uniform1i(uni.uCB, look.b);
   gl.uniform1f(uni.uMorph, look.morph);
@@ -1331,7 +1336,7 @@ export function createClay(host, cfg, opts = {}) {
   const canvas = document.createElement('canvas');
   canvas.className = 'avatar-canvas';
   canvas.setAttribute('aria-hidden', 'true');
-  canvas.style.transform = `translateY(${(-100 * lift(opts.ground ? FRAME_GROUND : FRAME)).toFixed(1)}%)`;
+  canvas.style.transform = `translateY(${((-100 * lift(frameOf(opts))) / (opts.bleed || 1)).toFixed(1)}%)`;
   host.append(canvas);
   const ctx = canvas.getContext('2d');
   const first = (CHAR[cfg.character] ?? 0);
