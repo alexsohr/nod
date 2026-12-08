@@ -185,7 +185,6 @@ function EditBotDialog({ bot, onClose }: { bot: Bot; onClose(): void }) {
     <ClayAvatarDialog
       open={open}
       mode="edit"
-      title="Edit nod"
       initialName={bot.name}
       avatar={bot.avatar}
       fallbackAvatar={parseClayAvatar(bot.avatar) ?? defaultNodClayAvatar}
