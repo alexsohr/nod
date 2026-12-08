@@ -14918,6 +14918,8 @@ test(
     const f = await feedbackFixture(t);
     const { buildFeedbackReport } = await import('../src/server/bug-report.ts');
     await f.pool.query(`
+      CREATE TABLE threads(id text,owner_id text,archived_at timestamptz);
+      CREATE TABLE bots(id uuid,owner_id text,name text,job text,instructions text DEFAULT '',model jsonb,created_at timestamptz DEFAULT now(),archived_at timestamptz);
       CREATE TABLE messages(id uuid,owner_id text,turn_id uuid,role text,text text,attachments jsonb DEFAULT '[]',reply_to_message_id uuid,created_at timestamptz DEFAULT now());
       CREATE TABLE turns(id uuid,owner_id text,parent_turn_id uuid,session_id uuid,source text,channel text,status text,error text,background boolean,waiting_reason text,created_at timestamptz DEFAULT now(),started_at timestamptz,finished_at timestamptz,proactive boolean);
       CREATE TABLE turn_events(id uuid,turn_id uuid,run_id uuid,parent_run_id uuid,session_id uuid,call_id uuid,type text,summary text,created_at timestamptz DEFAULT now());
@@ -15560,6 +15562,215 @@ test(
       Buffer.from(f.state.envelopes.at(-1)!.report!.data, 'base64').toString(),
       snapshot.content,
     );
+  },
+);
+
+test(
+  'feedback diagnostics include redacted bot metadata, chat tags, and report chat origin',
+  { skip: !process.env.TEST_DATABASE_URL, timeout: 30_000 },
+  async (t) => {
+    const f = await feedbackFixture(t);
+    const { buildFeedbackReport } = await import('../src/server/bug-report.ts');
+    await f.pool.query(`
+      CREATE TABLE threads(id text,owner_id text,archived_at timestamptz);
+      CREATE TABLE bots(id uuid,owner_id text,name text,job text,instructions text DEFAULT '',model jsonb,created_at timestamptz DEFAULT now(),archived_at timestamptz);
+      CREATE TABLE messages(id uuid,owner_id text,turn_id uuid,bot_id uuid,role text,text text,attachments jsonb DEFAULT '[]',reply_to_message_id uuid,created_at timestamptz DEFAULT now());
+      CREATE TABLE turns(id uuid,owner_id text,parent_turn_id uuid,session_id uuid,bot_id uuid,source text,channel text,status text,error text,background boolean,waiting_reason text,created_at timestamptz DEFAULT now(),started_at timestamptz,finished_at timestamptz,proactive boolean);
+      CREATE TABLE turn_events(id uuid,turn_id uuid,run_id uuid,parent_run_id uuid,session_id uuid,call_id uuid,type text,summary text,created_at timestamptz DEFAULT now());
+      CREATE TABLE tasks(id uuid,owner_id text,turn_id uuid,session_id uuid,bot_id uuid,state text,step_index integer,steps jsonb,revision integer,applied_revision integer,updated_at timestamptz DEFAULT now());
+      CREATE TABLE model_connections(id uuid,owner_id text,provider text,method text,status text,managed boolean,models jsonb,request_failures jsonb,created_at timestamptz DEFAULT now());
+      CREATE TABLE schedules(id uuid,owner_id text,bot_id uuid,kind text,enabled boolean,next_run_at timestamptz,created_at timestamptz DEFAULT now());
+      CREATE TABLE schedule_runs(id uuid,owner_id text,schedule_id uuid,turn_id uuid,created_at timestamptz DEFAULT now());
+    `);
+    const ownerId = randomUUID();
+    const otherOwner = randomUUID();
+    const threadId = randomUUID();
+    const bot1Id = randomUUID();
+    const bot2Id = randomUUID();
+    const archivedBotId = randomUUID();
+    const foreignBotId = randomUUID();
+    const modelConnectionId = randomUUID();
+    const mainTurnId = randomUUID();
+    const bot1TurnId = randomUUID();
+    const bot2TurnId = randomUUID();
+    const sessionId = randomUUID();
+
+    const dataRoot = await mkdtemp(join(tmpdir(), 'feedback-bots-'));
+    t.after(() => rm(dataRoot, { recursive: true, force: true }));
+    const teamDir = join(dataRoot, 'workspaces', threadId, 'team');
+    await mkdir(teamDir, { recursive: true });
+    await writeFile(join(teamDir, `${bot1Id}.md`), '# SecretBotOne · Private Note Content\n');
+    await writeFile(join(teamDir, `${bot2Id}.md`), '');
+
+    await f.pool.query('INSERT INTO threads(id,owner_id,archived_at) VALUES($1,$2,NULL)', [
+      threadId,
+      ownerId,
+    ]);
+    await f.pool.query(
+      `INSERT INTO model_connections(id,owner_id,provider,method,status,managed,models,request_failures)
+       VALUES($1,$2,'anthropic','api_key','connected',false,'[]','{}')`,
+      [modelConnectionId, ownerId],
+    );
+    await f.pool.query(
+      `INSERT INTO bots(id,owner_id,name,job,instructions,model,created_at,archived_at) VALUES
+       ($1,$2,'SecretBotOne','Private inbox triage','Always reply to Acme Corp',$3,now()-interval '2 hours',NULL),
+       ($4,$2,'SecretBotTwo','Private calendar sync','   ',NULL,now()-interval '1 hour',NULL),
+       ($5,$2,'ArchivedSecretBot','Old job','Old instructions',NULL,now()-interval '3 hours',now()-interval '10 minutes'),
+       ($6,$7,'ForeignBot','Foreign job','Foreign instructions',NULL,now()-interval '1 hour',NULL)`,
+      [
+        bot1Id,
+        ownerId,
+        JSON.stringify({
+          connectionId: modelConnectionId,
+          modelId: 'claude-sonnet-4-5',
+          effort: 'medium',
+        }),
+        bot2Id,
+        archivedBotId,
+        foreignBotId,
+        otherOwner,
+      ],
+    );
+    await f.pool.query(
+      `INSERT INTO turns(id,owner_id,session_id,bot_id,source,channel,status,background,proactive,created_at) VALUES
+       ($1,$2,$3,NULL,'user','web','succeeded',false,false,now()-interval '3 minutes'),
+       ($4,$2,$3,$5,'schedule','web','running',false,false,now()-interval '2 minutes'),
+       ($6,$2,$3,$7,'user','web','waiting',false,false,now()-interval '1 minute')`,
+      [mainTurnId, ownerId, sessionId, bot1TurnId, bot1Id, bot2TurnId, bot2Id],
+    );
+    await f.pool.query(
+      `INSERT INTO messages(id,owner_id,turn_id,bot_id,role,text,created_at) VALUES
+       ($1,$2,$3,NULL,'user','Main chat question',now()-interval '3 minutes'),
+       ($4,$2,$5,$6,'assistant','Bot one reply',now()-interval '2 minutes')`,
+      [randomUUID(), ownerId, mainTurnId, randomUUID(), bot1TurnId, bot1Id],
+    );
+    await f.pool.query(
+      `INSERT INTO tasks(id,owner_id,turn_id,session_id,bot_id,state,step_index,steps,revision,applied_revision) VALUES
+       ($1,$2,$3,$4,NULL,'open',0,'["a"]',1,1),
+       ($5,$2,$6,$4,$7,'done',1,'["a","b"]',2,2)`,
+      [randomUUID(), ownerId, mainTurnId, sessionId, randomUUID(), bot1TurnId, bot1Id],
+    );
+    await f.pool.query(
+      `INSERT INTO schedules(id,owner_id,bot_id,kind,enabled,next_run_at) VALUES
+       ($1,$2,NULL,'recurring',true,now()+interval '1 hour'),
+       ($3,$2,$4,'recurring',true,now()+interval '1 hour'),
+       ($5,$2,$4,'once',false,now()+interval '2 hours')`,
+      [randomUUID(), ownerId, randomUUID(), bot1Id, randomUUID()],
+    );
+
+    const encoded = await buildFeedbackReport({
+      pool: f.pool,
+      ownerId,
+      dataRoot,
+      client: { stream: 'open', chat: bot1Id },
+      profile: async () => ({ names: [] }),
+    });
+    for (const secret of [
+      bot1Id,
+      bot2Id,
+      archivedBotId,
+      foreignBotId,
+      'SecretBotOne',
+      'SecretBotTwo',
+      'ArchivedSecretBot',
+      'ForeignBot',
+      'Private inbox triage',
+      'Always reply to Acme Corp',
+      'Private Note Content',
+      'Private calendar sync',
+    ])
+      assert.ok(!encoded.includes(secret), `leaked: ${secret}`);
+
+    const report = JSON.parse(encoded);
+    assert.equal(report.client.chat, 'b1');
+    assert.deepEqual(report.bots, [
+      {
+        id: 'b1',
+        status: 'working',
+        model: {
+          connection: report.modelConnections[0].id,
+          model: 'claude-sonnet-4-5',
+          effort: 'medium',
+        },
+        scheduleCount: 2,
+        hasInstructions: true,
+        hasTeamNote: true,
+      },
+      {
+        id: 'b2',
+        status: 'needs_you',
+        model: null,
+        scheduleCount: 0,
+        hasInstructions: false,
+        hasTeamNote: false,
+      },
+    ]);
+    assert.deepEqual(
+      report.turns.map((row: any) => row.botId),
+      ['main', 'b1', 'b2'],
+    );
+    assert.deepEqual(
+      report.messages.map((row: any) => row.botId),
+      ['main', 'b1'],
+    );
+    assert.deepEqual(report.tasks.map((row: any) => row.botId).sort(), ['b1', 'main']);
+    assert.deepEqual(report.schedules.map((row: any) => row.botId).sort(), ['b1', 'b1', 'main']);
+
+    const fromMain = JSON.parse(
+      await buildFeedbackReport({
+        pool: f.pool,
+        ownerId,
+        dataRoot,
+        client: { chat: 'main' },
+        profile: async () => ({ names: [] }),
+      }),
+    );
+    assert.equal(fromMain.client.chat, 'main');
+
+    const fromOutsideChat = JSON.parse(
+      await buildFeedbackReport({
+        pool: f.pool,
+        ownerId,
+        dataRoot,
+        client: { chat: null },
+        profile: async () => ({ names: [] }),
+      }),
+    );
+    assert.equal(fromOutsideChat.client.chat, null);
+
+    const fromForeignBot = await buildFeedbackReport({
+      pool: f.pool,
+      ownerId,
+      dataRoot,
+      client: { chat: foreignBotId },
+      profile: async () => ({ names: [] }),
+    });
+    assert.ok(!fromForeignBot.includes(foreignBotId));
+    assert.equal(JSON.parse(fromForeignBot).client.chat, 'unknown');
+
+    const runtime = await f.open(ownerId, (_activity, _errors, _errorsAvailable, client) =>
+      buildFeedbackReport({
+        pool: f.pool,
+        ownerId,
+        dataRoot,
+        client,
+        profile: async () => ({ names: [] }),
+      }),
+    );
+    const viaApi = await runtime.app.inject({
+      method: 'POST',
+      url: '/api/feedback/report',
+      payload: { client: { chat: bot2Id } },
+    });
+    assert.equal(viaApi.statusCode, 200);
+    const apiReport = JSON.parse(viaApi.json<{ content: string }>().content);
+    assert.equal(apiReport.client.chat, 'b2');
+    const badChat = await runtime.app.inject({
+      method: 'POST',
+      url: '/api/feedback/report',
+      payload: { client: { chat: 'not-a-uuid' } },
+    });
+    assert.ok(badChat.statusCode >= 400);
   },
 );
 
