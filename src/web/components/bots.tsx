@@ -21,7 +21,7 @@ import { useDateFormat } from '../lib/date-format';
 import { scheduleDate, scheduleLabel } from '../lib/schedules';
 import { schedulesPath } from '../lib/schedule-reconciliation';
 import { usePageData } from '../hooks/use-page-data';
-import { Pencil, Plus, Settings, X } from './icons';
+import { ChevronRight, Pencil, Plus, Settings, X } from './icons';
 import { NodModelName, BotModel } from './model-choices';
 import { NodAvatar, BotAvatar } from './bot-avatar';
 import { ClayAvatarDialog } from './clay-avatar-dialog';
@@ -957,7 +957,7 @@ function InstructionsRow({ bot }: { bot: Bot }) {
       >
         <span>Instructions</span>
         <span className="panel-row-value">{summary}</span>
-        <Pencil size={14} aria-hidden="true" className="panel-row-icon" />
+        <ChevronRight size={14} aria-hidden="true" className="panel-row-icon" />
       </button>
       {editing && <InstructionsDialog bot={bot} onClose={() => setEditing(false)} />}
     </>
