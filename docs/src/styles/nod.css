@@ -1232,6 +1232,7 @@ body.lp {
   line-height: 1.5;
   color: var(--black);
 }
+.lp-hard-ones-sub a,
 .lp-faq p a {
   color: var(--black);
   text-decoration: underline;
@@ -1239,6 +1240,7 @@ body.lp {
   text-decoration-thickness: 1px;
   text-underline-offset: 3px;
 }
+.lp-hard-ones-sub a:hover,
 .lp-faq p a:hover {
   color: var(--pink-dark);
   text-decoration-color: currentColor;
