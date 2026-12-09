@@ -2,14 +2,17 @@ export const fileBytes = 90 * 1024 * 1024;
 
 const nameBytes = 255;
 const utf8 = new TextEncoder();
+const utf8Decode = new TextDecoder();
 
 export function fileName(name: string) {
-  if (utf8.encode(name).byteLength <= nameBytes) return name;
-  const dot = name.lastIndexOf('.');
-  const extension = dot > 0 && name.length - dot <= 16 ? name.slice(dot) : '';
+  const encoded = utf8.encode(name);
+  const clean = utf8Decode.decode(encoded);
+  if (encoded.byteLength <= nameBytes) return clean;
+  const dot = clean.lastIndexOf('.');
+  const extension = dot > 0 && clean.length - dot <= 16 ? clean.slice(dot) : '';
   let room = nameBytes - utf8.encode(extension).byteLength;
   let stem = '';
-  for (const character of name.slice(0, name.length - extension.length)) {
+  for (const character of clean.slice(0, clean.length - extension.length)) {
     room -= utf8.encode(character).byteLength;
     if (room < 0) break;
     stem += character;
@@ -18,12 +21,14 @@ export function fileName(name: string) {
 }
 
 export function stagedWorkspaceFile(id: string, name: string) {
+  const idBytes = utf8.encode(id);
   if (
     !id ||
     /[/\\\u0000-\u001f\u007f]/.test(id) ||
     id === '.' ||
     id === '..' ||
-    utf8.encode(id).byteLength > nameBytes
+    idBytes.byteLength > nameBytes ||
+    utf8Decode.decode(idBytes) !== id
   )
     throw new Error('A staged file identifier is required.');
   const clean = name
@@ -38,12 +43,14 @@ export function stagedWorkspaceFile(id: string, name: string) {
 }
 
 export function isUploadFileName(name: string) {
+  const bytes = utf8.encode(name);
   return (
     Boolean(name.trim()) &&
     !/[/\\\u0000-\u001f\u007f]/.test(name) &&
     name !== '.' &&
     name !== '..' &&
-    utf8.encode(name).byteLength <= nameBytes
+    bytes.byteLength <= nameBytes &&
+    utf8Decode.decode(bytes) === name
   );
 }
 
@@ -77,6 +84,7 @@ const mimeTypes: Record<string, string> = {
   '.mp4': 'video/mp4',
   '.ogv': 'video/ogg',
   '.html': 'text/html',
+  '.htm': 'text/html',
   '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
