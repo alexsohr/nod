@@ -1083,20 +1083,20 @@ vec3 shade(vec3 p, vec3 rd, float m){
   float dif = smoothstep(-0.45, 0.85, dot(nor, L));
   float sh = softShadow(p + nor * 0.012, L);
   float ao = calcAO(p, nor);
-  float lit = dif * mix(0.5, 1.0, sh) * mix(0.55, 1.0, ao);
+  float lit = dif * mix(0.5, 1.0, sh) * mix(0.45, 1.0, ao);
   vec3 dark = pow(alb, vec3(1.75)) * 0.72 + alb * 0.08;
   vec3 col = mix(dark, alb, lit);
   col += alb * 0.07 * max(0.0, dot(nor, normalize(vec3(0.6, -0.4, 0.5))));
   col += gloss * pow(max(dot(nor, normalize(L - rd)), 0.0), sp) * sh;
   float fr = pow(1.0 - max(dot(nor, -rd), 0.0), 3.0);
-  col += fr * 0.16 * sqrt(alb);
+  col += fr * 0.20 * sqrt(alb);
   return col;
 }
 
 void main(){
   vec2 uv = (gl_FragCoord.xy * 2.0 - uRes) / uRes.y;
   uv = uv * uView.z + uView.xy;
-  gPx = 2.2 * 1.07 * uView.z / uRes.y;
+  gPx = 1.35 * 1.07 * uView.z / uRes.y;
 
   Kit A = kitFor(uCA), B = kitFor(uCB);
   float k = uMorph;
@@ -1370,6 +1370,38 @@ function draw(ctx, px, look, pose, opts) {
   ctx.drawImage(glCanvas, 0, MAX - px, px, px, 0, 0, px, px);
 }
 
+function sameFrame(prev, px, look, morph, pose) {
+  if (!prev) return false;
+  if (
+    prev.px !== px ||
+    prev.a !== look.a ||
+    prev.b !== look.b ||
+    prev.color !== look.color ||
+    prev.head !== look.head ||
+    prev.face !== look.face ||
+    prev.body !== look.body
+  ) {
+    return false;
+  }
+  return (
+    Math.abs(prev.morph - morph) < 0.003 &&
+    Math.abs(prev.tilt - pose.tilt) < 0.05 &&
+    Math.abs(prev.squash - pose.squash) < 0.004 &&
+    Math.abs(prev.bob - pose.bob) < 0.04 &&
+    Math.abs(prev.shake - pose.shake) < 0.04 &&
+    Math.abs(prev.nod - pose.nod) < 0.004 &&
+    Math.abs(prev.eyeX - pose.eyeX) < 0.005 &&
+    Math.abs(prev.eyeY - pose.eyeY) < 0.005 &&
+    Math.abs(prev.openL - pose.openL) < 0.006 &&
+    Math.abs(prev.openR - pose.openR) < 0.006 &&
+    Math.abs(prev.mood - pose.mood) < 0.006 &&
+    Math.abs(prev.eyeScale - pose.eyeScale) < 0.005 &&
+    Math.abs(prev.breath - pose.breath) < 0.06 &&
+    Math.abs(prev.swing - pose.swing) < 0.08 &&
+    Math.abs(prev.lift - pose.lift) < 0.08
+  );
+}
+
 export function createClay(host, cfg, opts = {}) {
   const canvas = document.createElement('canvas');
   canvas.className = 'avatar-canvas';
@@ -1379,30 +1411,37 @@ export function createClay(host, cfg, opts = {}) {
   const first = (CHAR[cfg.character] ?? 0);
   const look = { a: first, b: first, morph: 0, color: cfg.color, head: cfg.head, face: cfg.face, body: cfg.body };
   let px = 0;
+  let lastDrawn = null;
 
-  function resize() {
-    const css = host.clientWidth || 48;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
-    // Small avatars are supersampled so interior edges stay clean.
-    const next = Math.min(MAX, Math.round(css * Math.max(dpr, 2) * (css < 72 ? 2 : 1)));
+  function resize(width) {
+    const css = width || host.clientWidth || 48;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const superScale = css < 56 ? 1.5 : 1;
+    const next = Math.min(MAX, Math.max(16, Math.round(css * dpr * superScale)));
     if (next !== px) {
       px = next;
       canvas.width = canvas.height = px;
+      lastDrawn = null;
+      return true;
     }
+    return false;
   }
   resize();
 
-  // Stills are drawn once, so redraw them if their box changes size later
-  // (for example when they were created before being attached).
   let lastPose = null;
-  const watch = opts.animated === false && 'ResizeObserver' in window ? new ResizeObserver(() => lastPose && api.render(lastPose)) : null;
+  const watch =
+    'ResizeObserver' in window
+      ? new ResizeObserver((entries) => {
+          const width = entries[0]?.contentRect?.width;
+          if (resize(width) && lastPose) api.render(lastPose, 0);
+        })
+      : null;
   watch?.observe(host);
 
   const api = {
     update(next, instant = false) {
       const target = (CHAR[next.character] ?? 0);
       if (target !== look.b || instant) {
-        // Stills, and swaps to a different agent, cut straight to the new character.
         if (opts.animated === false || instant) {
           look.a = look.b = target;
           look.morph = 0;
@@ -1417,6 +1456,7 @@ export function createClay(host, cfg, opts = {}) {
       look.face = next.face;
       look.body = next.body;
       cfg = next;
+      lastDrawn = null;
     },
     render(pose, dt = 0) {
       if (look.a !== look.b) {
@@ -1427,9 +1467,35 @@ export function createClay(host, cfg, opts = {}) {
         }
       }
       const eased = look.morph * look.morph * (3 - 2 * look.morph);
-      lastPose = pose;
-      resize();
-      draw(ctx, px, { ...look, morph: eased }, pose, opts);
+      const p = pose || REST;
+      lastPose = p;
+      if (!px) resize();
+      if (sameFrame(lastDrawn, px, look, eased, p)) return;
+      draw(ctx, px, { ...look, morph: eased }, p, opts);
+      lastDrawn = {
+        px,
+        a: look.a,
+        b: look.b,
+        morph: eased,
+        color: look.color,
+        head: look.head,
+        face: look.face,
+        body: look.body,
+        tilt: p.tilt,
+        squash: p.squash,
+        bob: p.bob,
+        shake: p.shake,
+        nod: p.nod,
+        eyeX: p.eyeX,
+        eyeY: p.eyeY,
+        openL: p.openL,
+        openR: p.openR,
+        mood: p.mood,
+        eyeScale: p.eyeScale,
+        breath: p.breath,
+        swing: p.swing,
+        lift: p.lift,
+      };
     },
     destroy() {
       active.delete(redraw);
@@ -1437,7 +1503,10 @@ export function createClay(host, cfg, opts = {}) {
       canvas.remove();
     },
   };
-  const redraw = () => api.render(lastPose || REST, 0);
+  const redraw = () => {
+    lastDrawn = null;
+    api.render(lastPose || REST, 0);
+  };
   active.add(redraw);
   return api;
 }

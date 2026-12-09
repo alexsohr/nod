@@ -42,6 +42,29 @@ const SETTLE = 0.9;
 // Stands in for the renderer when WebGL is unavailable.
 const BLANK = { update() {}, render() {}, destroy() {} };
 
+const visibilityHandlers = new WeakMap();
+let visibilityObserver = null;
+
+function observeVisibility(host, onChange) {
+  if (typeof IntersectionObserver === 'undefined') return () => {};
+  if (!visibilityObserver) {
+    visibilityObserver = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          visibilityHandlers.get(entry.target)?.(entry.isIntersecting);
+        }
+      },
+      { rootMargin: '80px' },
+    );
+  }
+  visibilityHandlers.set(host, onChange);
+  visibilityObserver.observe(host);
+  return () => {
+    visibilityHandlers.delete(host);
+    visibilityObserver?.unobserve(host);
+  };
+}
+
 export function createAvatar(host, config, opts = {}) {
   const animated = opts.animated !== false;
   let cfg = { ...config };
@@ -50,14 +73,27 @@ export function createAvatar(host, config, opts = {}) {
 
   const renderer = clayAvailable() ? createClay(host, cfg, { ...opts, animated }) : BLANK;
 
-  // A paused avatar does not stop dead. It keeps drawing for a moment with
-  // the motion taken out, so it comes to rest in the still pose of its state.
   let playing = animated;
   let settling = 0;
+  let visible = true;
+
+  const syncTicker = () => {
+    if (visible && (playing || settling > 0)) ticker.add(api);
+    else ticker.remove(api);
+  };
+
   const settle = () => {
     settling = SETTLE;
-    ticker.add(api);
+    syncTicker();
   };
+
+  const unobserve = animated
+    ? observeVisibility(host, (isVisible) => {
+        if (visible === isVisible) return;
+        visible = isVisible;
+        syncTicker();
+      })
+    : () => {};
 
   const api = {
     set(patch, { instant = false } = {}) {
@@ -72,7 +108,7 @@ export function createAvatar(host, config, opts = {}) {
       if (playing || !animated) return;
       playing = true;
       rig.steady(false);
-      ticker.add(api);
+      syncTicker();
     },
     pause() {
       if (!playing) return;
@@ -83,7 +119,6 @@ export function createAvatar(host, config, opts = {}) {
     replay() {
       rig.setState(rig.state);
     },
-    // Draws one given pose; used to lay motion out as a filmstrip.
     still(pose) {
       renderer.render(pose, 0);
     },
@@ -94,10 +129,14 @@ export function createAvatar(host, config, opts = {}) {
       rig.look = v;
     },
     tick(dt, reduced) {
-      if (!playing && (settling -= dt) <= 0) ticker.remove(api);
+      if (!playing && (settling -= dt) <= 0) {
+        settling = 0;
+        syncTicker();
+      }
       renderer.render(rig.step(dt, reduced || !playing), dt);
     },
     destroy() {
+      unobserve();
       ticker.remove(api);
       renderer.destroy();
     },
@@ -105,6 +144,6 @@ export function createAvatar(host, config, opts = {}) {
 
   if (!animated) renderer.render(restPose(), 0);
   else if (opts.paused) api.pause();
-  else ticker.add(api);
+  else syncTicker();
   return api;
 }
