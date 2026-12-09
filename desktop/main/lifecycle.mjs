@@ -14,6 +14,10 @@ export function startupErrorDetails(error, seen = new Set()) {
     .join('\n');
 }
 
+const computerResetCodes = ['NOD_COMPUTER_BOOT_STALLED', 'NOD_COMPUTER_DOCKER_UNAVAILABLE'];
+
+export const computerNeedsReset = (error) => computerResetCodes.includes(error?.code);
+
 export function createDesktopLifecycle({
   openDatabase,
   prepareRuntime,
@@ -83,8 +87,7 @@ export function createDesktopLifecycle({
       needsRuntimeArchive: error.code === 'RUNTIME_ARCHIVE_REQUIRED',
       needsWsl: error.code === 'NOD_WSL_REQUIRED',
       needsStorage: error.code === 'NOD_COMPUTER_STORAGE_FULL',
-      needsComputerReset:
-        error.code === 'NOD_COMPUTER_BOOT_STALLED' && opened?.pendingMove === false,
+      needsComputerReset: computerNeedsReset(error) && opened?.pendingMove === false,
     });
     if (!closed) onRuntime?.({ error });
   }

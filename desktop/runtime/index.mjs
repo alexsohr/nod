@@ -18,7 +18,13 @@ import { delimiter, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pipeline } from 'node:stream/promises';
 import { moveDatabase } from './database.mjs';
-import { guestConfiguration, guestSwap, protectGuest, protectNetworks } from './guest-config.mjs';
+import {
+  guestConfiguration,
+  guestSwap,
+  protectGuest,
+  protectNetworks,
+  restartFailedEngine,
+} from './guest-config.mjs';
 import {
   assetHash,
   availablePort,
@@ -401,16 +407,53 @@ async function prepare(options, onComputerStart, progress = {}) {
   progress.step = 'start';
   status('starting', 'Starting your private computer…');
   onComputerStart();
-  await runLima(['start', '--tty=false', vm], {
-    timeout: 600_000,
-    expect: {
-      output: /The essential requirement 1 of \d+ is satisfied/,
-      within: 180_000,
-      message:
-        "Nod's private computer did not finish booting. Its system did not answer within 3 minutes.",
-      code: 'NOD_COMPUTER_BOOT_STALLED',
-    },
-  });
+  let restarting;
+  let restartFailure;
+  let restartAttempts = 0;
+  const retryEngine = setInterval(() => {
+    if (++restartAttempts > 5) return clearInterval(retryEngine);
+    restarting ??= runLima(['shell', vm, 'sudo', 'bash', '-s'], {
+      input: restartFailedEngine,
+      timeout: 30_000,
+    })
+      .then(
+        () => (restartFailure = undefined),
+        (error) => (restartFailure = error),
+      )
+      .finally(() => (restarting = undefined));
+  }, 20_000);
+  try {
+    await runLima(['start', '--tty=false', vm], {
+      timeout: 600_000,
+      expect: [
+        {
+          output: /The essential requirement 1 of \d+ is satisfied/,
+          within: 180_000,
+          message:
+            "Nod's private computer did not finish booting. Its system did not answer within 3 minutes.",
+          code: 'NOD_COMPUTER_BOOT_STALLED',
+        },
+        {
+          output: /The optional requirement \d+ of \d+ is satisfied/,
+          within: 300_000,
+          message:
+            "Nod's private computer started, but its container engine was not ready within 5 minutes.",
+          code: 'NOD_COMPUTER_DOCKER_UNAVAILABLE',
+        },
+      ],
+    });
+  } catch (error) {
+    if (error.code === 'NOD_COMPUTER_DOCKER_UNAVAILABLE' && restartFailure)
+      error.details = [
+        error.details,
+        `Restarting the container engine failed: ${restartFailure.details || restartFailure.message}`,
+      ]
+        .filter(Boolean)
+        .join('\n');
+    throw error;
+  } finally {
+    clearInterval(retryEngine);
+  }
   try {
     await runLima(['shell', vm, 'sudo', 'bash', '-s'], { input: protectGuest });
   } catch (error) {
@@ -441,7 +484,17 @@ async function prepare(options, onComputerStart, progress = {}) {
     await saveState();
   }
   if (!options.preserveRuntimeCache) await removeUnmountedRuntimes(assets).catch(() => {});
-  await waitFor(() => runDocker(['info', '--format', '{{.ServerVersion}}']), { signal });
+  await waitFor(() => runDocker(['info', '--format', '{{.ServerVersion}}']), { signal }).catch(
+    (error) => {
+      signal?.throwIfAborted();
+      throw Object.assign(
+        new Error(
+          "Nod's private computer started, but its container engine did not answer within a minute.",
+        ),
+        { code: 'NOD_COMPUTER_DOCKER_UNAVAILABLE', details: error.details || error.stack },
+      );
+    },
+  );
   const prepareImage = async (name) => {
     const item = validImage(manifest.images.find((image) => image.name === name));
     let installed = '';

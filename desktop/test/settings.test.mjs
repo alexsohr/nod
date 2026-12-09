@@ -48,7 +48,11 @@ import { createComputerHelper } from '../main/computer-helper.mjs';
 import { createReadinessNotice, createUnreadBadge, isQuietTime } from '../main/notifications.mjs';
 import { saveArtifactDownload } from '../main/downloads.mjs';
 import { createArtifactFiles } from '../main/artifact-files.mjs';
-import { createDesktopLifecycle, startupErrorDetails } from '../main/lifecycle.mjs';
+import {
+  computerNeedsReset,
+  createDesktopLifecycle,
+  startupErrorDetails,
+} from '../main/lifecycle.mjs';
 import { createMacEncryption } from '../main/mac-encryption.mjs';
 import { computerNames, replaceComputer, waitFor } from '../runtime/index.mjs';
 import { appOpenPath } from '../main/app-links.mjs';
@@ -424,30 +428,30 @@ test('a failed computer leaves the engine running and is retried only on an expl
   await lifecycle.close();
 });
 
-test('a computer that stalls during warmup can be reset while the engine still waits for Get started', async () => {
-  const statuses = [];
-  const replaced = [];
-  const lifecycle = createDesktopLifecycle({
-    openDatabase: async () => syntheticDatabase(),
-    prepareRuntime: async () => {
-      throw Object.assign(new Error('Synthetic boot stalled'), {
-        code: 'NOD_COMPUTER_BOOT_STALLED',
-      });
-    },
-    replaceComputer: async () => replaced.push('replaced'),
-    validateStart: async () => {},
-    startEngine: async () => {},
-    stopEngine: async () => {},
-    onRuntimeStatus: (value) => statuses.push(value),
-    onRuntime: () => {},
-  });
-  await assert.rejects(lifecycle.warmup(), { code: 'NOD_COMPUTER_BOOT_STALLED' });
-  assert.equal(statuses.at(-1).needsComputerReset, true);
-  assert.equal(lifecycle.busy, true);
-  assert.equal(lifecycle.computerBusy, false);
-  await lifecycle.replaceComputer();
-  assert.deepEqual(replaced, ['replaced']);
-  await lifecycle.close();
+test('a computer that stalls or has no container engine can be reset while the engine still waits for Get started', async () => {
+  for (const code of ['NOD_COMPUTER_BOOT_STALLED', 'NOD_COMPUTER_DOCKER_UNAVAILABLE']) {
+    const statuses = [];
+    const replaced = [];
+    const lifecycle = createDesktopLifecycle({
+      openDatabase: async () => syntheticDatabase(),
+      prepareRuntime: async () => {
+        throw Object.assign(new Error('Synthetic computer failure'), { code });
+      },
+      replaceComputer: async () => replaced.push('replaced'),
+      validateStart: async () => {},
+      startEngine: async () => {},
+      stopEngine: async () => {},
+      onRuntimeStatus: (value) => statuses.push(value),
+      onRuntime: () => {},
+    });
+    await assert.rejects(lifecycle.warmup(), { code });
+    assert.equal(statuses.at(-1).needsComputerReset, true);
+    assert.equal(lifecycle.busy, true);
+    assert.equal(lifecycle.computerBusy, false);
+    await lifecycle.replaceComputer();
+    assert.deepEqual(replaced, ['replaced']);
+    await lifecycle.close();
+  }
 });
 
 test('a pending data move holds the engine until the computer moves it, and a failed move fails start until an explicit retry', async () => {
@@ -888,6 +892,7 @@ async function runningDesktop(
     isQuietTime,
     watchAssistantMessages: () => () => {},
     startupErrorDetails,
+    computerNeedsReset,
     createDesktopLifecycle: (options) =>
       createDesktopLifecycle({
         ...options,
