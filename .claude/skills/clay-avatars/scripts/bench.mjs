@@ -27,6 +27,8 @@ const flag = (name, fallback) => {
 const base = flag('base', '');
 const out = resolve(flag('out', join(tmpdir(), `clay-bench-${Date.now()}`)));
 const skipSoftware = args.includes('--no-software');
+const skipCrowd = args.includes('--no-crowd');
+const crowdSecs = flag('crowd-secs', '10');
 const port = Number(flag('port', '4519'));
 
 const chrome = [
@@ -98,6 +100,8 @@ async function run(side, mode) {
   const query = new URLSearchParams({
     run: runId,
     stills: mode === 'gpu' ? '1' : '0',
+    crowd: mode === 'gpu' && !skipCrowd ? '1' : '0',
+    crowdSecs,
     n: mode === 'gpu' ? '60' : '6',
   });
   const child = spawn(
@@ -169,6 +173,22 @@ if (!skipSoftware)
   for (const css of sizesOf('software'))
     row(`worst case ms/frame @${css}px`, (r) => size(r, 'software', css, 'ms'));
 row('canvas px @38px', (r) => size(r, 'gpu', 38, 'px'));
+const crowdOf = (r, i) => (ok(r.gpu) ? r.gpu.crowd?.[i] : null);
+const crowdRows =
+  sides.map(([name]) => report[name].gpu).find((r) => ok(r) && r.crowd)?.crowd || [];
+if (crowdRows.length)
+  lines.push('', 'Crowd of 38 px avatars, draws per second (idle ones resting unless noted):');
+crowdRows.forEach((c, i) => {
+  const label = `${c.idle} idle${c.working ? ` + ${c.working} working` : ''}${c.rest ? '' : ', not resting'}`;
+  row(`  ${label}`, (r) => crowdOf(r, i)?.drawsPerSec);
+  row(`    peak in one second`, (r) => crowdOf(r, i)?.peak);
+  if (!skipSoftware)
+    row(`    worst case ms of drawing per s`, (r) =>
+      crowdOf(r, i) && ok(r.software)
+        ? crowdOf(r, i).drawsPerSec * size(r, 'software', 38, 'ms')
+        : null,
+    );
+});
 for (const [name] of sides)
   if (report[name].gpu.lost) lines.push(`${name}: WebGL context lost during the run`);
 console.log(lines.join('\n'));

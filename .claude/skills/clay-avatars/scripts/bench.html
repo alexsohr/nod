@@ -81,6 +81,66 @@
           out.sizes.push({ css: size, px, ms: times.reduce((a, b) => a + b, 0) / times.length });
         }
 
+        if (q.crowd === '1') {
+          const { createAvatar } = await import('./clay/avatar.js');
+          const crowd = document.createElement('section');
+          crowd.style.cssText = 'display:flex;flex-wrap:wrap;gap:4px;width:1180px';
+          document.body.append(crowd);
+          const count = { n: 0 };
+          const drawImage = CanvasRenderingContext2D.prototype.drawImage;
+          CanvasRenderingContext2D.prototype.drawImage = function (...rest) {
+            count.n++;
+            return drawImage.apply(this, rest);
+          };
+          const chars = Object.keys(CHARACTERS);
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const secs = Number(q.crowdSecs);
+          out.crowd = [];
+          for (const [idle, working, rest] of [
+            [3, 0, true],
+            [10, 0, true],
+            [25, 0, true],
+            [50, 0, true],
+            [8, 2, true],
+            [50, 0, false],
+          ]) {
+            const mounted = [];
+            for (let i = 0; i < idle + working; i++) {
+              const host = document.createElement('div');
+              host.style.width = host.style.height = '38px';
+              crowd.append(host);
+              const works = i < working;
+              const cfg = {
+                ...look(chars[i % chars.length], i),
+                state: works ? 'working' : 'idle',
+              };
+              mounted.push([host, createAvatar(host, cfg, { paused: rest && !works })]);
+            }
+            await sleep(2500);
+            count.n = 0;
+            const perSecond = [];
+            for (let i = 0; i < secs; i++) {
+              const before = count.n;
+              await sleep(1000);
+              perSecond.push(count.n - before);
+            }
+            out.crowd.push({
+              idle,
+              working,
+              rest,
+              drawsPerSec: count.n / secs,
+              peak: Math.max(...perSecond),
+            });
+            for (const [host, avatar] of mounted) {
+              avatar.destroy();
+              host.remove();
+            }
+            await sleep(500);
+          }
+          CanvasRenderingContext2D.prototype.drawImage = drawImage;
+          crowd.remove();
+        }
+
         if (q.stills === '1') {
           const looks = Object.keys(CHARACTERS).map((c, i) => [c, look(c, i)]);
           for (const [part, ids] of [

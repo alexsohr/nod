@@ -23,14 +23,14 @@ Code lives in `src/web/lib/clay/`. React wraps it in `src/web/components/clay-av
 
 Measured 9 December 2026 on an M5 Pro, with Chrome's software renderer as the worst case (a computer with no usable GPU; a weak laptop GPU lands between the two). Keep a change within these, or say why in the PR.
 
-| What                                               | Budget                           |
-| -------------------------------------------------- | -------------------------------- |
-| One avatar, one frame, Apple silicon, any app size | ≤ 1 ms                           |
-| Worst case, list avatar (28–38 px)                 | ≤ 7 ms                           |
-| Worst case, panel avatar (136 px)                  | ≤ 55 ms                          |
-| Change against base, any row                       | within +10%; more needs a reason |
-| Avatars animating while every bot is idle          | one at a time, for about 2 s     |
-| WebGL context lost during the bench                | never                            |
+| What                                                | Budget                                      |
+| --------------------------------------------------- | ------------------------------------------- |
+| One avatar, one frame, Apple silicon, any app size  | ≤ 1 ms                                      |
+| Worst case, list avatar (28–38 px)                  | ≤ 7 ms                                      |
+| Worst case, panel avatar (136 px)                   | ≤ 55 ms                                     |
+| Change against base, any row                        | within +10%; more needs a reason            |
+| Crowd of resting idle avatars, any number (3 to 50) | ≤ 15 draws/s on average, ≤ 30 in any second |
+| WebGL context lost during the bench                 | never                                       |
 
 ## Rules
 
@@ -50,9 +50,10 @@ Run the bench from the repository with Chrome installed and Node 22 or later. Co
 node .claude/skills/clay-avatars/scripts/bench.mjs --base origin/feat/bots
 ```
 
-It copies `src/web/lib/clay` from the base ref and from your working tree into a temporary folder. For each, it opens headless Chrome on the real GPU and on the software renderer. It prints a table: compile time, milliseconds per frame at each app size (28, 38, 60, 84, 136 px), canvas pixels, and any failure. It also writes a proof sheet with every character and accessory at 38 and 136 px, base beside current. Open the path it prints and look at every row.
+It copies `src/web/lib/clay` from the base ref and from your working tree into a temporary folder. For each, it opens headless Chrome on the real GPU and on the software renderer. It prints a table: compile time, milliseconds per frame at each app size (28, 38, 60, 84, 136 px), canvas pixels, and any failure. Then it fills a page with 38 px avatars: 3, 10, 25 and 50 idle, 8 idle with 2 working, and 50 idle that don't rest. For each it counts redraws per second over 10 seconds, and multiplies them by the worst-case cost of one draw. A page of idle bots costs the same however many there are, because only one moves at a time. The "not resting" row shows what forgetting `paused` would cost: 9 December, 50 such avatars needed about 8.8 s of drawing per second in the worst case, against 75 ms when resting. It also writes a proof sheet with every character and accessory at 38 and 136 px, base beside current. Open the path it prints and look at every row.
 
 - `--no-software` skips the slow worst-case run while iterating.
+- `--no-crowd` skips the crowd, and `--crowd-secs <n>` measures each crowd for longer.
 - `--out <dir>` keeps the results somewhere you choose.
 - Numbers move ±5–10% between runs. Rerun before calling a small change a regression.
 - Metal caches compiled shaders across runs, so compile time is only cold the first time a shader is seen.
