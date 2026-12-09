@@ -1449,8 +1449,7 @@ export function createClay(host, cfg, opts = {}) {
   function resize(width) {
     const css = width || host.clientWidth || 48;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const superScale = css < 56 ? 1.5 : 1;
-    const next = Math.min(MAX, Math.max(16, Math.round(css * dpr * superScale)));
+    const next = Math.min(MAX, Math.max(16, Math.round(css * dpr)));
     if (next !== px) {
       px = next;
       canvas.width = canvas.height = px;
