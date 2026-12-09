@@ -708,6 +708,14 @@ export function BrowserHandoff({
         </span>
         {sizeToggle}
       </div>
+      {origin && (
+        <p className="browser-handoff-note">
+          {origin.startsWith('https:')
+            ? `This is the real ${new URL(origin).host} page, open in Nod's own browser.`
+            : `This is ${new URL(origin).host}, open in Nod's own browser.`}{' '}
+          Nod's AI never sees a password you type here.
+        </p>
+      )}
       <div
         className="browser-handoff-screen"
         ref={screen}

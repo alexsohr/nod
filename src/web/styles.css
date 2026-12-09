@@ -1052,6 +1052,13 @@ input[type='range']:disabled {
   font-size: 13px;
   font-weight: 550;
 }
+.browser-handoff-note {
+  margin: 0;
+  padding: 6px 14px;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted-foreground);
+  font-size: var(--text-control);
+}
 .browser-handoff-title {
   flex: 1;
   min-width: 0;
