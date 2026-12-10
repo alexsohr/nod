@@ -1,3 +1,5 @@
+export const browserTextEntryRoles = new Set(['textbox', 'searchbox']);
+
 export const browserInputRoles = new Set([
   'link',
   'tab',

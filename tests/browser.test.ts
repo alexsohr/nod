@@ -3877,6 +3877,7 @@ describe('native browser controls', { concurrency: 3 }, () => {
         <label for="label-delete"><div id="label-nested-textbox" contenteditable="true" role="textbox" aria-label="Labeled note">note</div></label><button id="label-delete" type="button">Delete via label</button>
         <div role="combobox" aria-label="Standalone search"><section role="region" aria-label="Standalone wrap"><input id="standalone-combobox-field" type="text" aria-label="Standalone query"></section></div>
         <div id="custom" role="treeitem" aria-label="Named custom target" tabindex="0"></div>
+        <button id="confirm-dialog" type="button" onclick="document.title = confirm('Send draft?') ? 'confirmed' : 'declined'">Send draft</button>
         <form action="/submit" method="post" aria-label="Known form"><input id="known"></form>`);
       });
       await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -4035,6 +4036,35 @@ describe('native browser controls', { concurrency: 3 }, () => {
           role: 'textbox',
           name: 'Standalone query',
         });
+        const dialogRoute = `${origin}/mail?thread=maple#inbox/thread-maple`;
+        await computer.act('target-name', { action: 'open', url: dialogRoute });
+        const clickedDialog = await computer.act('target-name', {
+          action: 'click',
+          selector: '#confirm-dialog',
+        });
+        assert.equal(clickedDialog.dialog, true);
+        assert.equal(clickedDialog.url, dialogRoute);
+        assert.match(clickedDialog.text, /confirm dialog blocks the page: "Send draft\?"/);
+        const dialogSnapshot = await computer.act('target-name', { action: 'snapshot' });
+        assert.equal(dialogSnapshot.dialog, true);
+        assert.equal(dialogSnapshot.url, dialogRoute);
+        const dialogPage = await computer.currentPage('target-name', { action: 'accept_dialog' });
+        assert.equal(dialogPage.url, dialogRoute);
+        assert.equal(dialogPage.dialog, 'Send draft?');
+        await computer.act('target-name', {
+          action: 'accept_dialog',
+          expectOrigin: dialogPage.origin,
+          expectUrl: dialogPage.url,
+          expectTarget: dialogPage.target,
+        });
+        const noObserveDialog = await computer.act('target-name', {
+          action: 'click',
+          selector: '#confirm-dialog',
+          observe: false,
+        });
+        assert.equal(noObserveDialog.dialog, true);
+        assert.equal(noObserveDialog.url, dialogRoute);
+        await computer.act('target-name', { action: 'dismiss_dialog' });
       } finally {
         await computer.dispose();
         server.closeAllConnections();

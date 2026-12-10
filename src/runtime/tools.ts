@@ -1,4 +1,4 @@
-import { isEnterKey } from '../shared/browser-keys.ts';
+import { isTextEntryKey } from '../shared/browser-keys.ts';
 import {
   Kind,
   Type,
@@ -35,7 +35,11 @@ import {
   type BrowserAction,
   type BrowserObservation,
 } from '../ports/computer.ts';
-import { browserInputRoles, primaryBrowserControl } from '../shared/browser-controls.ts';
+import {
+  browserInputRoles,
+  browserTextEntryRoles,
+  primaryBrowserControl,
+} from '../shared/browser-controls.ts';
 import { fileBytes } from '../shared/files.ts';
 import { basename } from 'node:path';
 import { isMessageReaction } from '../shared/emoji.ts';
@@ -1295,7 +1299,8 @@ export function nodTools(
     choice?: string,
   ) => {
     turn.visited(browserId, page.url);
-    const same = syncTypedPage(page.url, navigationActions.has(step.action));
+    const reset = navigationActions.has(step.action);
+    const same = page.dialog && !reset && typedPage ? true : syncTypedPage(page.url, reset);
     const pressed =
       step.action === 'press' && [...(step.key ?? '')].length === 1 ? step.key : undefined;
     if (same && pressed)
@@ -1356,14 +1361,15 @@ export function nodTools(
       ['check', 'uncheck'].includes(step.action) && control?.name
         ? `${step.action === 'check' ? 'Checked' : 'Unchecked'}: ${control.name}`
         : undefined;
-    if (
+    const skipCheck =
       control &&
-      browserInputRoles.has(control.role) &&
-      (!page.submits || (control.role === 'link' && page.submits === 'unknown')) &&
       !page.dialog &&
-      ['click', 'press', 'select', 'check', 'uncheck'].includes(step.action) &&
-      !(step.action === 'press' && isEnterKey(step.key))
-    )
+      (!page.submits || (control.role === 'link' && page.submits === 'unknown')) &&
+      (step.action === 'press'
+        ? browserTextEntryRoles.has(control.role) && isTextEntryKey(step.key)
+        : browserInputRoles.has(control.role) &&
+          ['click', 'select', 'check', 'uncheck'].includes(step.action));
+    if (skipCheck)
       return {
         binding: {
           expectOrigin: page.origin,
