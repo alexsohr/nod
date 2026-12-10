@@ -82,13 +82,13 @@ import {
 
 type ComposerReply = NonNullable<Message['replyTo']> & { answerQuestion?: true };
 type UnreadVisit = {
+  session: object;
   ownerId: string;
   threadId: string;
   hiddenCount: number;
   cursor: ChatReadCursor | null;
   messages: Message[];
   hasEarlier: boolean;
-  messageId?: string | null;
 };
 
 function verificationFailure(
@@ -754,30 +754,27 @@ export function Chat({
   const unreadVisit = useMemo(() => {
     const previous = retainedUnreadVisit.current;
     if (!visible || readCursor === undefined) return null;
-    if (
-      previous?.ownerId === ownerId &&
-      previous.threadId === threadId &&
-      previous.hiddenCount === hiddenCount
-    ) {
-      if (previous.messageId || !foreground) return previous;
-    }
-    const visit: UnreadVisit | null = foreground
-      ? {
-          ownerId,
-          threadId,
-          hiddenCount,
-          cursor: readCursor,
-          messages: state.messages,
-          hasEarlier: state.hasEarlierMessages === true,
-        }
-      : null;
+    const sameSession = previous?.ownerId === ownerId && previous.threadId === threadId;
+    if (sameSession && previous.hiddenCount === hiddenCount) return previous;
+    const visit: UnreadVisit | null =
+      foreground || sameSession
+        ? {
+            session: sameSession ? previous.session : {},
+            ownerId,
+            threadId,
+            hiddenCount,
+            cursor: readCursor,
+            messages: state.messages,
+            hasEarlier: state.hasEarlierMessages === true,
+          }
+        : null;
     return visit;
   }, [ownerId, threadId, visible, foreground, readCursor !== undefined, hiddenCount]);
   retainedUnreadVisit.current = unreadVisit;
   if (unreadVisit && !unreadVisit.cursor && readCursor) unreadVisit.cursor = readCursor;
   const currentUnreadVisit = useRef(unreadVisit);
   currentUnreadVisit.current = unreadVisit;
-  const unreadPositioned = useRef<typeof unreadVisit | 'target'>(
+  const unreadPositioned = useRef<object | 'target' | null>(
     initialFocusMessageId ? 'target' : null,
   );
   const [unreadHistory, setUnreadHistory] = useState<{
@@ -797,7 +794,6 @@ export function Chat({
         ? (unreadChatMessageIds(unreadVisit.messages, unreadVisit.cursor).values().next().value ??
           null)
         : undefined;
-  if (unreadVisit && unreadBoundary !== undefined) unreadVisit.messageId = unreadBoundary;
   const unreadPending = !!unreadVisit && unreadBoundary === undefined && !readUnavailable;
   const unreadError = unreadFailure?.visit === unreadVisit ? unreadFailure.error : '';
   const unreadDivider = useRef<HTMLDivElement>(null);
@@ -1316,18 +1312,18 @@ export function Chat({
       unreadVisit &&
       (readUnavailable || preserveUnreadPosition.current || unreadPositioned.current === 'target')
     ) {
-      unreadPositioned.current = unreadVisit;
+      unreadPositioned.current = unreadVisit.session;
       return;
     }
     if (
       !unreadVisit ||
       unreadPending ||
-      unreadPositioned.current === unreadVisit ||
+      unreadPositioned.current === unreadVisit.session ||
       focusTarget ||
       focusLoading.current
     )
       return;
-    unreadPositioned.current = unreadVisit;
+    unreadPositioned.current = unreadVisit.session;
     if (unreadBoundary && unreadDivider.current) {
       stickToBottom.current = false;
       unreadDivider.current.scrollIntoView({ block: 'start', behavior: 'instant' });
@@ -1343,10 +1339,15 @@ export function Chat({
     foreground,
   ]);
   useLayoutEffect(() => {
-    if (unreadPending && unreadPositioned.current !== unreadVisit) return;
-    if (stickToBottom.current && !window.getSelection()?.toString())
+    if (unreadPending && unreadPositioned.current !== unreadVisit?.session) return;
+    if (stickToBottom.current && !window.getSelection()?.toString()) {
       bottom.current?.scrollIntoView({ behavior: 'instant', block: 'end' });
-    else updateAway();
+      if (scroll.current)
+        scrollSize.current = {
+          content: scroll.current.scrollHeight,
+          viewport: scroll.current.clientHeight,
+        };
+    } else updateAway();
     reportRead();
   }, [
     state.messages,
@@ -1494,6 +1495,7 @@ export function Chat({
             )
               return;
             focusLoading.current = false;
+            captureHistoryAnchor();
             setHistoryPage((current) => ({
               threadId: expectedThread,
               epoch: expectedEpoch,
@@ -1618,7 +1620,7 @@ export function Chat({
       setError('Send /clear as a text message without attachments or a recording.');
       return { sent: false, restoreText: true, restoreRecording: true };
     }
-    unreadPositioned.current = currentUnreadVisit.current;
+    unreadPositioned.current = currentUnreadVisit.current?.session ?? null;
     const replyId = reply?.id;
     questionAnswer ??=
       !approvalAnswer &&
@@ -2080,6 +2082,16 @@ export function Chat({
     historyAnchor.current = null;
     setLoadingHistory(false);
   }
+  function captureHistoryAnchor() {
+    const element = scroll.current;
+    if (!element) return;
+    historyAnchor.current = {
+      version: historyVersion.current,
+      position: scrollPosition(element),
+      height: element.scrollHeight,
+      following: stickToBottom.current,
+    };
+  }
   useEffect(() => {
     if (historyEpoch === 0 || hiddenHistory.current.threadId !== threadId) return;
     historyVersion.current++;
@@ -2119,6 +2131,7 @@ export function Chat({
         before = first;
       }
       if (controller.signal.aborted || hiddenHistory.current.epoch !== historyEpoch) return;
+      captureHistoryAnchor();
       setHistoryPage((current) => ({
         threadId,
         epoch: historyEpoch,
@@ -2177,7 +2190,8 @@ export function Chat({
           if (
             (focusTarget?.id === id && focusRequest.current === focusVersion) ||
             replyTo?.id === id
-          )
+          ) {
+            captureHistoryAnchor();
             setHistoryPage((current) => ({
               threadId,
               epoch: historyEpoch,
@@ -2193,6 +2207,7 @@ export function Chat({
                   ? current.hasMore
                   : undefined,
             }));
+          }
         })
         .catch((cause) => {
           if (
@@ -2254,14 +2269,7 @@ export function Chat({
           hiddenHistory.current.epoch !== epoch
         )
           return;
-        const element = scroll.current;
-        if (element)
-          historyAnchor.current = {
-            version: historyVersion.current,
-            position: scrollPosition(element),
-            height: element.scrollHeight,
-            following: stickToBottom.current,
-          };
+        captureHistoryAnchor();
         flushSync(() => {
           setHistoryPage((current) => {
             const previous =
@@ -2354,12 +2362,7 @@ export function Chat({
         threadRef.current !== threadId
       )
         return;
-      historyAnchor.current = {
-        version: request.version,
-        position: scrollPosition(element),
-        height: element.scrollHeight,
-        following: stickToBottom.current,
-      };
+      captureHistoryAnchor();
       const progressed =
         mergeMessages(persistedMessages, result.messages, hiddenMessageIds.current)[0]?.id !==
         first.id;
@@ -2412,7 +2415,7 @@ export function Chat({
   }
   function cancelReturn() {
     returning.current = false;
-    unreadPositioned.current = currentUnreadVisit.current;
+    unreadPositioned.current = currentUnreadVisit.current?.session ?? null;
   }
   function cancelFocusedMessage() {
     focusRequest.current++;
@@ -2420,7 +2423,7 @@ export function Chat({
     setFocusTarget(null);
     cancelHistory();
     returnPosition.current = null;
-    unreadPositioned.current = currentUnreadVisit.current;
+    unreadPositioned.current = currentUnreadVisit.current?.session ?? null;
     setCanReturn(false);
   }
   function reportRead() {
@@ -2429,7 +2432,7 @@ export function Chat({
       !visible ||
       focusTarget ||
       (readCursor === null && !readUnavailable) ||
-      (unreadPending && unreadPositioned.current !== unreadVisit) ||
+      (unreadPending && unreadPositioned.current !== unreadVisit?.session) ||
       !element ||
       !element.clientHeight ||
       !element.getClientRects().length ||
@@ -2449,7 +2452,7 @@ export function Chat({
   function updateAway() {
     const element = scroll.current;
     if (!element || !visible || !element.clientHeight) return;
-    if (unreadPending && unreadPositioned.current !== unreadVisit) return;
+    if (unreadPending && unreadPositioned.current !== unreadVisit?.session) return;
     if (
       stickToBottom.current &&
       !returning.current &&
@@ -2469,17 +2472,28 @@ export function Chat({
     loadHistoryNearTop();
   }
   useEffect(() => {
-    const frame = requestAnimationFrame(updateAway);
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(updateAway);
+    let frame = 0;
+    const update = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => latestScrollUpdate.current());
+    };
+    update();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
     if (scroll.current) observer?.observe(scroll.current);
     if (scroll.current?.firstElementChild) observer?.observe(scroll.current.firstElementChild);
-    window.addEventListener('resize', updateAway);
+    window.addEventListener('resize', update);
     return () => {
       cancelAnimationFrame(frame);
       observer?.disconnect();
-      window.removeEventListener('resize', updateAway);
+      window.removeEventListener('resize', update);
     };
+  }, [visible]);
+  useEffect(() => {
+    if (!visible) return;
+    const frame = requestAnimationFrame(() => latestScrollUpdate.current());
+    return () => cancelAnimationFrame(frame);
   }, [
+    streams,
     state.messages,
     historyPage,
     optimistic,
@@ -2491,13 +2505,6 @@ export function Chat({
     hasEarlier,
     unreadPending,
   ]);
-  const updateAwayRef = useRef(updateAway);
-  updateAwayRef.current = updateAway;
-  useEffect(() => {
-    if (!visible) return;
-    const frame = requestAnimationFrame(() => updateAwayRef.current());
-    return () => cancelAnimationFrame(frame);
-  }, [streams, visible]);
   const ensureNoReplyDraft = (messageId: string) => {
     if (replyTo?.id === messageId && composer.current?.hasDraft()) {
       composer.current.focus();
@@ -3122,7 +3129,7 @@ export function Chat({
                       : 'Back to latest'
                   }
                   onClick={() => {
-                    unreadPositioned.current = currentUnreadVisit.current;
+                    unreadPositioned.current = currentUnreadVisit.current?.session ?? null;
                     stickToBottom.current = true;
                     returning.current = true;
                     setAway(null);
@@ -3249,7 +3256,7 @@ export function Chat({
           )}
           <div
             onInputCapture={() => {
-              unreadPositioned.current = currentUnreadVisit.current;
+              unreadPositioned.current = currentUnreadVisit.current?.session ?? null;
             }}
           >
             <ChatComposer

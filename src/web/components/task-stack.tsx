@@ -156,7 +156,6 @@ export function TaskLine({
     const list = line?.parentElement;
     if (!line || !button || !words || !list) return;
     let stopped = false;
-    const scroller = line.closest('.conversation-scroll');
     const place = () => {
       list.style.setProperty('--task-line-width', `${Math.ceil(button.offsetWidth)}px`);
       line.style.marginTop = '0px';
@@ -172,17 +171,11 @@ export function TaskLine({
       line.style.marginTop = `${shift}px`;
       line.style.marginBottom = `${Math.round(end - (box.bottom + shift))}px`;
     };
-    const atEnd = () =>
-      !scroller || scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= 2;
-    let pinned = atEnd();
-    const track = () => {
-      pinned = atEnd();
-    };
+    let frame = 0;
     const align = () => {
       if (stopped) return;
-      place();
-      if (pinned && scroller && !window.getSelection()?.toString())
-        scroller.scrollTop = scroller.scrollHeight;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(place);
     };
     align();
     void document.fonts?.ready.then(align);
@@ -190,12 +183,11 @@ export function TaskLine({
     resize.observe(list);
     resize.observe(button);
     list.addEventListener('toggle', align, true);
-    scroller?.addEventListener('scroll', track, { passive: true });
     return () => {
       stopped = true;
+      cancelAnimationFrame(frame);
       resize.disconnect();
       list.removeEventListener('toggle', align, true);
-      scroller?.removeEventListener('scroll', track);
       list.style.removeProperty('--task-line-width');
       line.style.marginTop = '';
       line.style.marginBottom = '';
