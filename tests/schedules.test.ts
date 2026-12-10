@@ -4296,11 +4296,15 @@ test(
         });
         browser.kill('SIGTERM');
         await Promise.race([closed, delay(5000)]);
+        if (browser.exitCode === null) {
+          browser.kill('SIGKILL');
+          await Promise.race([closed, delay(3000)]);
+        }
       }
       for (const stream of sseSockets) stream.end();
       sseSockets.clear();
       await app.close();
-      await rm(profile, { recursive: true, force: true });
+      await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     });
 
     const address = await app.listen({ host: '127.0.0.1', port: 0 });
@@ -4566,6 +4570,62 @@ test(
       `Expected "Show in chat" bottom hover pill edge to paint ${visibleHoverColor}, got ${bottomEdgeHoverColor}.`,
     );
 
+    const captureButtonPixels = async (rect: ButtonMetrics['rect']) => {
+      await send('Input.dispatchMouseEvent', {
+        type: 'mouseMoved',
+        x: rect.left + rect.width / 2,
+        y: rect.top + rect.height / 2,
+      });
+      await delay(220);
+      const capture = await send('Page.captureScreenshot', { format: 'png' });
+      assert.ok(capture?.data);
+      const loaded = await loadImage(Buffer.from(capture.data, 'base64'));
+      const surface = createCanvas(loaded.width, loaded.height);
+      const ctx = surface.getContext('2d');
+      ctx.drawImage(loaded, 0, 0);
+      const sample = (x: number, y: number) => {
+        const data = ctx.getImageData(Math.round(x * 2), Math.round(y * 2), 1, 1).data;
+        return `rgb(${data[0]}, ${data[1]}, ${data[2]})`;
+      };
+      return {
+        visibleHoverColor: sample(rect.left + 60, rect.top + 3),
+        leftPaddingHoverColor: sample(rect.left + 6, rect.top + rect.height / 2),
+        bottomEdgeHoverColor: sample(rect.left + 60, rect.bottom - 2.5),
+        outsideDialogColor: sample(rect.left - 4, rect.top + rect.height / 2),
+      };
+    };
+
+    const dialogOverflow = () =>
+      evaluate<number>(
+        `(() => { const el = document.querySelector('.work-dialog-body'); return el ? Math.max(0, el.scrollWidth - el.clientWidth) : 0; })()`,
+      );
+
+    assert.equal(
+      await dialogOverflow(),
+      0,
+      'Expected desktop task dialog not to overflow horizontally.',
+    );
+
+    await evaluate(`document.documentElement.dataset.theme = 'light'`);
+    await delay(150);
+    const lightPixels = await captureButtonPixels(showInChat.rect);
+    assert.notEqual(
+      lightPixels.visibleHoverColor,
+      lightPixels.outsideDialogColor,
+      'Expected light-theme hovered "Show in chat" button to paint a visible hover background.',
+    );
+    assert.equal(
+      lightPixels.leftPaddingHoverColor,
+      lightPixels.visibleHoverColor,
+      `Expected light-theme "Show in chat" left hover pill padding to paint ${lightPixels.visibleHoverColor}, got ${lightPixels.leftPaddingHoverColor}.`,
+    );
+    assert.equal(
+      lightPixels.bottomEdgeHoverColor,
+      lightPixels.visibleHoverColor,
+      `Expected light-theme "Show in chat" bottom hover pill edge to paint ${lightPixels.visibleHoverColor}, got ${lightPixels.bottomEdgeHoverColor}.`,
+    );
+    await evaluate(`document.documentElement.dataset.theme = 'dark'`);
+
     await send('Emulation.setDeviceMetricsOverride', {
       width: 480,
       height: 800,
@@ -4573,6 +4633,11 @@ test(
       mobile: false,
     });
     await delay(200);
+    assert.equal(
+      await dialogOverflow(),
+      0,
+      'Expected narrow task dialog not to overflow horizontally.',
+    );
     const narrowButtons = await measureButtons();
     for (const button of narrowButtons) {
       assert.equal(
@@ -4584,6 +4649,65 @@ test(
         button.clippedBottomPx,
         0,
         `Expected wrapped "${button.label}" bottom edge not to be clipped (clipped by ${button.clippedBottomPx}px).`,
+      );
+      assert.equal(
+        button.hitAtLeftEdge,
+        true,
+        `Expected wrapped "${button.label}" left edge to remain interactive.`,
+      );
+      assert.equal(
+        button.hitAtBottomEdge,
+        true,
+        `Expected wrapped "${button.label}" bottom edge to remain interactive.`,
+      );
+    }
+    const wrappedRowButton = narrowButtons.find(
+      (button) => button.rect.top > narrowButtons[0]!.rect.top,
+    );
+    assert.ok(
+      wrappedRowButton,
+      'Expected task dialog actions to wrap onto a second row at 480px width.',
+    );
+    const wrappedPixels = await captureButtonPixels(wrappedRowButton.rect);
+    assert.equal(
+      wrappedPixels.leftPaddingHoverColor,
+      wrappedPixels.visibleHoverColor,
+      `Expected wrapped "${wrappedRowButton.label}" left hover pill padding to paint ${wrappedPixels.visibleHoverColor}, got ${wrappedPixels.leftPaddingHoverColor}.`,
+    );
+    assert.equal(
+      wrappedPixels.bottomEdgeHoverColor,
+      wrappedPixels.visibleHoverColor,
+      `Expected wrapped "${wrappedRowButton.label}" bottom hover pill edge to paint ${wrappedPixels.visibleHoverColor}, got ${wrappedPixels.bottomEdgeHoverColor}.`,
+    );
+
+    await send('Page.navigate', { url: `${address}/tasks` });
+    await waitForSelector('.tasks-page .task-preview-head');
+    await evaluate(`document.querySelector('.tasks-page .task-preview-head')?.click()`);
+    await waitForSelector('.tasks-page .task-preview-actions button');
+    await delay(300);
+    const tasksPageClearance = await evaluate<
+      Array<{ label: string; leftClearancePx: number; bottomClearancePx: number }>
+    >(`(() => {
+      const card = document.querySelector('.tasks-page .task-preview');
+      const cardBox = card.getBoundingClientRect();
+      return [...card.querySelectorAll('.task-preview-actions button')].map((button) => {
+        const rect = button.getBoundingClientRect();
+        return {
+          label: button.textContent?.trim() ?? '',
+          leftClearancePx: Math.round((rect.left - cardBox.left - 1) * 100) / 100,
+          bottomClearancePx: Math.round((cardBox.bottom - 1 - rect.bottom) * 100) / 100,
+        };
+      });
+    })()`);
+    assert.ok(tasksPageClearance.length >= 3);
+    for (const button of tasksPageClearance) {
+      assert.ok(
+        button.leftClearancePx >= 4,
+        `Expected /tasks mobile "${button.label}" to keep at least 4px left clearance inside the card border, got ${button.leftClearancePx}px.`,
+      );
+      assert.ok(
+        button.bottomClearancePx >= 4,
+        `Expected /tasks mobile "${button.label}" to keep at least 4px bottom clearance inside the card border, got ${button.bottomClearancePx}px.`,
       );
     }
   },
