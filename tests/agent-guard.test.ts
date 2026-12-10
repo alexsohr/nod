@@ -2786,6 +2786,112 @@ test('non-Enter keys and clicks on a non-submitting textbox skip the trust check
   ]);
 });
 
+test('interactive ancestors still trigger the trust check while container-wrapped checkboxes retain choices and navigations clear typed text', async () => {
+  let url = 'https://mail.example.test/mail/u/0/#inbox/thread-birch';
+  const seen: Array<{ action: string; selector?: string; typed: string[] }> = [];
+  const controls = new Map([
+    [
+      '#wrapped-checkbox',
+      [
+        { role: 'checkbox', name: 'Attach signature' },
+        { role: 'group', name: 'Options' },
+        { role: 'RootWebArea', name: 'Birch - Inbox - Mail' },
+      ],
+    ],
+    [
+      '#button-wrapped-textbox',
+      [
+        { role: 'textbox', name: 'Note' },
+        { role: 'button', name: 'Delete account' },
+        { role: 'RootWebArea', name: 'Birch - Inbox - Mail' },
+      ],
+    ],
+    [
+      '#button-wrapped-link',
+      [
+        { role: 'link', name: 'Details' },
+        { role: 'button', name: 'Delete account' },
+        { role: 'RootWebArea', name: 'Birch - Inbox - Mail' },
+      ],
+    ],
+    ['#send', [{ role: 'button', name: 'Send' }]],
+  ]);
+  await taskFixture(
+    async (tools) => {
+      await call(tools, 'browser', { action: 'open', url });
+      await call(tools, 'browser', { action: 'check', selector: '#wrapped-checkbox' });
+      await call(tools, 'browser', { action: 'click', selector: '#button-wrapped-textbox' });
+      await call(tools, 'browser', { action: 'click', selector: '#button-wrapped-link' });
+      await call(tools, 'browser', { action: 'reload' });
+      await call(tools, 'browser', { action: 'click', selector: '#send' });
+      await call(tools, 'browser', { action: 'fill', selector: '@body', text: 'Birch draft.' });
+      url = 'https://mail.example.test/mail/u/0/#inbox/thread-spruce';
+      await call(tools, 'browser', {
+        action: 'type',
+        selector: '@body',
+        text: 'Spruce line 1\nSpruce line 2',
+      });
+      await call(tools, 'browser', { action: 'click', selector: '#send' });
+      await call(tools, 'browser', { action: 'tab_switch', tabId: 'tab-2' });
+      await call(tools, 'browser', { action: 'click', selector: '#send' });
+    },
+    {
+      browserStep: async ({ step, typed }) => {
+        seen.push({
+          action: step.action,
+          ...(step.selector ? { selector: step.selector } : {}),
+          typed: [...typed],
+        });
+        return 'run';
+      },
+    },
+    {
+      computer: fakeComputer({
+        currentPage: async (_id, step) => ({
+          origin: new URL(url).origin,
+          url,
+          controls: controls.get(step?.selector ?? '') ?? [
+            { role: 'textbox', name: 'Message Body' },
+          ],
+        }),
+        act: async () => ({ url, text: 'Synthetic webmail thread' }),
+      }),
+    },
+  );
+  assert.deepEqual(seen, [
+    {
+      action: 'click',
+      selector: '#button-wrapped-textbox',
+      typed: ['Checked: Attach signature'],
+    },
+    {
+      action: 'click',
+      selector: '#button-wrapped-link',
+      typed: ['Checked: Attach signature'],
+    },
+    {
+      action: 'click',
+      selector: '#send',
+      typed: [],
+    },
+    {
+      action: 'type',
+      selector: '@body',
+      typed: [],
+    },
+    {
+      action: 'click',
+      selector: '#send',
+      typed: ['Spruce line 1\nSpruce line 2'],
+    },
+    {
+      action: 'click',
+      selector: '#send',
+      typed: [],
+    },
+  ]);
+});
+
 test('links navigate without a check unless they send a known form', async () => {
   const seen: string[] = [];
   const url = 'https://example.com/results';

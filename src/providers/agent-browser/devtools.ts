@@ -20,6 +20,29 @@ type ControlQuery = {
   focused?: boolean;
 };
 
+const interactiveRoles = new Set([
+  'button',
+  'checkbox',
+  'combobox',
+  'link',
+  'listbox',
+  'menu',
+  'menubar',
+  'menuitem',
+  'menuitemcheckbox',
+  'menuitemradio',
+  'option',
+  'radio',
+  'searchbox',
+  'slider',
+  'spinbutton',
+  'switch',
+  'tab',
+  'textbox',
+  'tree',
+  'treeitem',
+]);
+
 const active = `(() => { if (!document.hasFocus()) return null; let node = document.activeElement; for (;;) { const root = node && (node.shadowRoot ?? (globalThis.__nodRoots ?? []).find(root => root.host === node)); if (!root?.activeElement) break; node = root.activeElement; } return node && !['IFRAME', 'FRAME', 'BODY', 'HTML'].includes(node.tagName) ? node : null; })()`;
 const focusScript = `(() => { const node = ${active}; globalThis.__nodFocused = node; return node ? node.tagName : ''; })()`;
 const submitsScript = `function (enter) { const node = this.nodeType === 1 ? this : this.parentElement; const control = enter ? node : (node?.closest('button, input') ?? node?.closest('label')?.control); const form = control?.form; const button = ['submit', 'image'].includes(control?.type); if (!form || !(button || (enter && control.tagName === 'INPUT'))) return null; const own = (name) => Object.getOwnPropertyDescriptor(HTMLFormElement.prototype, name).get.call(form); const submitter = button ? control : [...own('elements')].find((element) => ['submit', 'image'].includes(element.type)); const method = (submitter?.hasAttribute('formmethod') ? submitter.formMethod : own('method')) || 'get'; if (method === 'dialog') return null; return { method: method.toUpperCase(), to: submitter?.hasAttribute('formaction') ? submitter.formAction : own('action') }; }`;
@@ -582,13 +605,20 @@ export async function openDevtools(url: string, targetId: string, signal?: Abort
     const byId = new Map(nodes.map((node) => [node.nodeId, node]));
     const target = nodes.find((item) => item.backendDOMNodeId === backendNodeId);
     const controls: Array<{ role: string; name: string }> = [];
-    for (
-      let node = target;
-      node && controls.length < 3;
-      node = node.parentId ? byId.get(node.parentId) : undefined
-    ) {
+    for (let node = target; node; node = node.parentId ? byId.get(node.parentId) : undefined) {
+      const role = String(node.role?.value ?? '');
       const name = node.ignored ? '' : String(node.name?.value ?? '').trim();
-      if (node === target || name) controls.push({ role: String(node.role?.value ?? ''), name });
+      if (node === target) {
+        controls.push({ role, name });
+        continue;
+      }
+      if (node.ignored) continue;
+      if (controls.length < 3 && (name || interactiveRoles.has(role))) {
+        controls.push({ role, name });
+        continue;
+      }
+      if (interactiveRoles.has(role) && !interactiveRoles.has(controls[controls.length - 1]!.role))
+        controls[controls.length - 1] = { role, name };
     }
     return controls;
   };

@@ -3867,6 +3867,7 @@ describe('native browser controls', { concurrency: 3 }, () => {
         <form aria-label="Named form"><button type="button" id="form-button"></button></form>
         <section role="region" aria-label="Named region"><button id="blank"></button><input id="field"></section>
         <button id="named">Named exact button<div id="child"></div></button>
+        <button type="button" aria-label="Outer action"><section role="region" aria-label="Wrap A"><section role="region" aria-label="Wrap B"><input id="nested-field" aria-label="Nested"></section></section></button>
         <div id="custom" role="treeitem" aria-label="Named custom target" tabindex="0"></div>
         <form action="/submit" method="post" aria-label="Known form"><input id="known"></form>`);
       });
@@ -3939,6 +3940,16 @@ describe('native browser controls', { concurrency: 3 }, () => {
         assert.deepEqual(known.controls?.[0], { role: 'textbox', name: '' });
         assert.equal(known.controls?.[1]?.name, 'Known form');
         assert.deepEqual(known.submits, { method: 'POST', to: `${origin}/submit` });
+        const nested = await computer.currentPage('target-name', {
+          action: 'click',
+          selector: '#nested-field',
+        });
+        assert.deepEqual(nested.controls?.[0], { role: 'textbox', name: 'Nested' });
+        assert.ok(
+          nested.controls
+            ?.slice(1)
+            .some(({ role, name }) => role === 'button' && name === 'Outer action'),
+        );
       } finally {
         await computer.dispose();
         server.closeAllConnections();
