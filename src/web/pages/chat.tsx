@@ -122,10 +122,27 @@ function restoreScrollPosition(element: HTMLElement, position: ReturnType<typeof
   const anchor = Array.from(element.querySelectorAll<HTMLElement>('[data-message-id]')).find(
     (message) => message.dataset.messageId === position.id,
   );
-  if (anchor)
+  if (anchor) {
     element.scrollTop +=
       anchor.getBoundingClientRect().top - element.getBoundingClientRect().top - position.offset;
-  else element.scrollTop = position.top;
+    return true;
+  }
+  element.scrollTop = Math.max(0, position.top);
+  return false;
+}
+function hasBlockingDialog() {
+  return Array.from(
+    document.querySelectorAll<HTMLElement>('dialog[open], [role="dialog"], [role="alertdialog"]'),
+  ).some((dialog) => {
+    if (
+      dialog.closest('[hidden], [inert]') ||
+      dialog.hasAttribute('data-closed') ||
+      !dialog.getClientRects().length
+    )
+      return false;
+    const style = getComputedStyle(dialog);
+    return style.visibility !== 'hidden' && style.display !== 'none';
+  });
 }
 function positionInView(element: HTMLElement, position: ReturnType<typeof scrollPosition>) {
   const anchor = Array.from(element.querySelectorAll<HTMLElement>('[data-message-id]')).find(
@@ -862,6 +879,12 @@ export function Chat({
     height: number;
     following: boolean;
   } | null>(null);
+  const historyReloadAnchor = useRef<{
+    threadId: string;
+    epoch: number;
+    position: ReturnType<typeof scrollPosition>;
+    height: number;
+  } | null>(null);
   const focusLoading = useRef(false);
   const [away, setAway] = useState<{ since: number } | null>(null);
   const returning = useRef(false);
@@ -874,6 +897,10 @@ export function Chat({
   const scrollSize = useRef({ content: 0, viewport: 0 });
   const latestScrollUpdate = useRef(updateAway);
   latestScrollUpdate.current = updateAway;
+  const latestReportRead = useRef(reportRead);
+  latestReportRead.current = reportRead;
+  const reportReadFrame = useRef(0);
+  const dialogObserver = useRef<MutationObserver | null>(null);
   const streamTimes = useRef(new Map<string, string>());
   const known = useRef<{ threadId: string; messages: Message[] }>({ threadId, messages: [] });
   const hiddenHistory = useRef<{
@@ -887,6 +914,7 @@ export function Chat({
     clearedHistory.current = { threadId, at: state.chatClearedAt };
   else if (clearedHistory.current.at !== state.chatClearedAt) {
     clearedHistory.current = { threadId, at: state.chatClearedAt };
+    historyReloadAnchor.current = null;
     hiddenHistory.current = {
       threadId,
       count: hiddenCount,
@@ -906,9 +934,10 @@ export function Chat({
       retry.current = null;
     } else if (previous) retry.current = { ...previous, warned: true };
   }, [threadId, state.chatClearedAt]);
-  if (hiddenHistory.current.threadId !== threadId)
+  if (hiddenHistory.current.threadId !== threadId) {
+    historyReloadAnchor.current = null;
     hiddenHistory.current = { threadId, count: hiddenCount, epoch: 0, oldest: null };
-  else if (hiddenHistory.current.count !== hiddenCount) {
+  } else if (hiddenHistory.current.count !== hiddenCount) {
     const capped = hiddenCount > (state.hiddenMessageIds?.length ?? 0);
     const currentIds = new Set(state.messages.map((message) => message.id));
     hiddenHistory.current = {
@@ -924,7 +953,10 @@ export function Chat({
           }
         : {}),
     };
-    if (capped) known.current = { threadId, messages: [] };
+    if (capped) {
+      captureHistoryAnchor();
+      known.current = { threadId, messages: [] };
+    }
   }
   const historyEpoch = hiddenHistory.current.epoch;
   const [failedReplyValidation, setFailedReplyValidation] = useState<{
@@ -1319,16 +1351,24 @@ export function Chat({
     const element = scroll.current;
     const page = element?.parentElement;
     if (!element || !page) return;
-    const update = () =>
-      page.style.setProperty(
-        '--chat-scrollbar-width',
-        `${Math.max(0, element.offsetWidth - element.clientWidth)}px`,
-      );
-    update();
+    let frame = 0;
+    let width = '';
+    const apply = () => {
+      const next = `${Math.max(0, element.offsetWidth - element.clientWidth)}px`;
+      if (next === width) return;
+      width = next;
+      page.style.setProperty('--chat-scrollbar-width', next);
+    };
+    const update = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(apply);
+    };
+    apply();
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
     observer?.observe(element);
     window.addEventListener('resize', update);
     return () => {
+      cancelAnimationFrame(frame);
       observer?.disconnect();
       window.removeEventListener('resize', update);
     };
@@ -1339,14 +1379,27 @@ export function Chat({
     historyAnchor.current = null;
     if (!anchor || !element || anchor.version !== historyVersion.current) return;
     if (anchor.following || returning.current) element.scrollTop = element.scrollHeight;
-    else
-      restoreScrollPosition(element, {
+    else {
+      const restored = restoreScrollPosition(element, {
         ...anchor.position,
         top: anchor.position.top + element.scrollHeight - anchor.height,
       });
+      if (
+        !restored &&
+        anchor.position.id &&
+        historyPage.epoch !== historyEpoch &&
+        hiddenHistory.current.oldest
+      )
+        historyReloadAnchor.current = {
+          threadId,
+          epoch: historyEpoch,
+          position: anchor.position,
+          height: anchor.height,
+        };
+    }
     scrollSize.current = { content: element.scrollHeight, viewport: element.clientHeight };
     updateAway();
-  }, [historyPage]);
+  }, [historyPage, historyEpoch]);
   useLayoutEffect(() => {
     if (!foreground) return;
     if (
@@ -1402,20 +1455,32 @@ export function Chat({
     unreadPending,
   ]);
   useEffect(() => {
-    let frame = 0;
-    const update = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(reportRead);
-    };
-    update();
+    if (!visible || !onReadLatest) {
+      cancelAnimationFrame(reportReadFrame.current);
+      stopDialogWatch();
+      return;
+    }
+    const update = () => scheduleReportRead();
     window.addEventListener('focus', update);
     document.addEventListener('visibilitychange', update);
     return () => {
-      cancelAnimationFrame(frame);
+      cancelAnimationFrame(reportReadFrame.current);
+      stopDialogWatch();
       window.removeEventListener('focus', update);
       document.removeEventListener('visibilitychange', update);
     };
-  }, [visible, threadId, onReadLatest, focusTarget]);
+  }, [visible, Boolean(onReadLatest)]);
+  useEffect(() => {
+    if (visible && onReadLatest) scheduleReportRead();
+  }, [
+    visible,
+    threadId,
+    onReadLatest,
+    focusTarget,
+    readCursor !== null,
+    readUnavailable,
+    unreadPending,
+  ]);
   useEffect(() => {
     const ids = new Set(state.messages.map((message) => message.id));
     setOptimistic((current) => {
@@ -1454,6 +1519,7 @@ export function Chat({
     cancelHistory();
     historyReload.current?.controller.abort();
     historyReload.current = null;
+    historyReloadAnchor.current = null;
     historyCursor.current = null;
     focusLoading.current = false;
     setHistoryError('');
@@ -1521,6 +1587,7 @@ export function Chat({
       if ((detail?.botId ?? undefined) !== chat?.id) return;
       if (typeof detail?.messageId === 'string') {
         unreadPositioned.current = 'target';
+        historyReloadAnchor.current = null;
         const shown = Boolean(scroll.current?.getClientRects().length);
         returnPosition.current = shown ? scrollPosition(scroll.current) : null;
         cancelHistory();
@@ -1807,6 +1874,7 @@ export function Chat({
       { threadId: sentThread, message, audio },
     ]);
     historyVersion.current++;
+    historyReloadAnchor.current = null;
     setLoadingHistory(false);
     setSending(true);
     if (!directAnswer) setError('');
@@ -2130,16 +2198,24 @@ export function Chat({
     historyAnchor.current = null;
     setLoadingHistory(false);
   }
-  function commitHistory(update: () => void) {
+  function captureHistoryAnchor(
+    saved?: { position: ReturnType<typeof scrollPosition>; height: number } | null,
+  ) {
+    const element = scroll.current;
+    if (!element) return;
+    historyAnchor.current = {
+      version: historyVersion.current,
+      position: saved?.position ?? scrollPosition(element),
+      height: saved?.height ?? element.scrollHeight,
+      following: saved ? false : stickToBottom.current,
+    };
+  }
+  function commitHistory(
+    update: () => void,
+    saved?: { position: ReturnType<typeof scrollPosition>; height: number } | null,
+  ) {
     flushSync(() => {
-      const element = scroll.current;
-      if (element)
-        historyAnchor.current = {
-          version: historyVersion.current,
-          position: scrollPosition(element),
-          height: element.scrollHeight,
-          following: stickToBottom.current,
-        };
+      captureHistoryAnchor(saved);
       update();
     });
   }
@@ -2150,13 +2226,16 @@ export function Chat({
     historyReload.current?.controller.abort();
     historyReload.current = null;
     historyCursor.current = null;
-    historyAnchor.current = null;
     focusRequest.current++;
     focusLoading.current = false;
     setHistoryError('');
+    captureHistoryAnchor();
     setHistoryPage({ threadId, epoch: historyEpoch, messages: [] });
     const oldest = hiddenHistory.current.oldest;
-    if (!oldest) return;
+    if (!oldest) {
+      historyReloadAnchor.current = null;
+      return;
+    }
     const controller = new AbortController();
     const request = { epoch: historyEpoch, controller };
     historyReload.current = request;
@@ -2182,6 +2261,13 @@ export function Chat({
         before = first;
       }
       if (controller.signal.aborted || hiddenHistory.current.epoch !== historyEpoch) return;
+      const saved =
+        historyReloadAnchor.current?.threadId === threadId &&
+        historyReloadAnchor.current.epoch === historyEpoch
+          ? historyReloadAnchor.current
+          : null;
+      historyReloadAnchor.current = null;
+      if (historyReload.current === request) historyReload.current = null;
       commitHistory(() => {
         setHistoryPage((current) => ({
           threadId,
@@ -2193,7 +2279,8 @@ export function Chat({
           ),
           hasMore,
         }));
-      });
+        setLoadingHistory(false);
+      }, saved);
     })()
       .catch((cause) => {
         if (!controller.signal.aborted && hiddenHistory.current.epoch === historyEpoch)
@@ -2202,6 +2289,7 @@ export function Chat({
       .finally(() => {
         if (historyReload.current !== request) return;
         historyReload.current = null;
+        historyReloadAnchor.current = null;
         if (hiddenHistory.current.epoch === historyEpoch) setLoadingHistory(false);
       });
     return () => controller.abort();
@@ -2466,6 +2554,7 @@ export function Chat({
   }
   function cancelReturn() {
     returning.current = false;
+    historyReloadAnchor.current = null;
     unreadPositioned.current = currentUnreadVisit.current;
   }
   function cancelFocusedMessage() {
@@ -2477,11 +2566,45 @@ export function Chat({
     unreadPositioned.current = currentUnreadVisit.current;
     setCanReturn(false);
   }
+  function stopDialogWatch() {
+    dialogObserver.current?.disconnect();
+    dialogObserver.current = null;
+  }
+  function scheduleReportRead() {
+    cancelAnimationFrame(reportReadFrame.current);
+    reportReadFrame.current = requestAnimationFrame(() => latestReportRead.current());
+  }
+  function watchBlockingDialogs() {
+    if (dialogObserver.current || typeof MutationObserver === 'undefined' || !document.body) return;
+    const observer = new MutationObserver(() => {
+      if (hasBlockingDialog()) return;
+      stopDialogWatch();
+      scheduleReportRead();
+    });
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: [
+        'open',
+        'hidden',
+        'inert',
+        'data-open',
+        'data-closed',
+        'role',
+        'style',
+        'class',
+      ],
+    });
+    dialogObserver.current = observer;
+  }
   function reportRead() {
     const element = scroll.current;
     if (
+      !onReadLatest ||
       !visible ||
       focusTarget ||
+      historyReloadAnchor.current ||
       (readCursor === null && !readUnavailable) ||
       (unreadPending && unreadPositioned.current !== unreadVisit) ||
       !element ||
@@ -2489,16 +2612,17 @@ export function Chat({
       !element.getClientRects().length ||
       document.visibilityState !== 'visible' ||
       !document.hasFocus()
-    )
+    ) {
+      stopDialogWatch();
       return;
-    if (
-      Array.from(
-        document.querySelectorAll('dialog[open], [role="dialog"], [role="alertdialog"]'),
-      ).some((dialog) => dialog.getClientRects().length)
-    )
+    }
+    if (hasBlockingDialog()) {
+      watchBlockingDialogs();
       return;
+    }
+    stopDialogWatch();
     if (element.scrollHeight - element.scrollTop - element.clientHeight <= 24)
-      onReadLatest?.(threadId);
+      onReadLatest(threadId);
   }
   function updateAway() {
     const element = scroll.current;
@@ -3164,6 +3288,7 @@ export function Chat({
                   }
                   onClick={() => {
                     unreadPositioned.current = currentUnreadVisit.current;
+                    historyReloadAnchor.current = null;
                     stickToBottom.current = true;
                     returning.current = true;
                     setAway(null);
