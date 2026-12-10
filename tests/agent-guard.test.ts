@@ -2664,6 +2664,128 @@ test('browser checks retain successful named checkbox choices only on their page
   assert.deepEqual(seen.find(({ selector }) => selector === '@other-save')?.typed, []);
 });
 
+test('browser checks clear earlier typed text across hash and query routes on the same path', async () => {
+  let url = 'https://mail.example.test/mail/u/0/#inbox/thread-cedar';
+  const seen: Array<{ url: string; step: string; typed: string[] }> = [];
+  await taskFixture(
+    async (tools) => {
+      await call(tools, 'browser', { action: 'open', url });
+      await call(tools, 'browser', {
+        action: 'type',
+        selector: '@body',
+        text: 'Hi Sam, following up on Cedar.',
+      });
+      url = 'https://mail.example.test/mail/u/0/#inbox/thread-maple';
+      await call(tools, 'browser', { action: 'open', url });
+      await call(tools, 'browser', {
+        action: 'type',
+        selector: '@body',
+        text: 'Hi Jordan,\n\nFollowing up on Maple.',
+      });
+      await call(tools, 'browser', { action: 'click', selector: '@send' });
+      url = 'https://mail.example.test/mail?thread=cedar';
+      await call(tools, 'browser', { action: 'open', url });
+      await call(tools, 'browser', {
+        action: 'fill',
+        selector: '@body',
+        text: 'Synthetic Cedar query draft.',
+      });
+      url = 'https://mail.example.test/mail?thread=maple';
+      await call(tools, 'browser', { action: 'open', url });
+      await call(tools, 'browser', {
+        action: 'type',
+        selector: '@body',
+        text: 'Hi Jordan,\n\nFollowing up via query route.',
+      });
+    },
+    {
+      browserStep: async ({ step, page, typed }) => {
+        seen.push({ url: page.url, step: step.action, typed: [...typed] });
+        return 'run';
+      },
+    },
+    {
+      computer: fakeComputer({
+        currentPage: async (_id, step) => ({
+          origin: new URL(url).origin,
+          url,
+          controls:
+            step?.selector === '@send'
+              ? [{ role: 'button', name: 'Send' }]
+              : [{ role: 'textbox', name: 'Message Body' }],
+        }),
+        act: async () => ({ url, text: 'Synthetic webmail thread' }),
+      }),
+    },
+  );
+  assert.deepEqual(seen, [
+    {
+      url: 'https://mail.example.test/mail/u/0/#inbox/thread-maple',
+      step: 'type',
+      typed: [],
+    },
+    {
+      url: 'https://mail.example.test/mail/u/0/#inbox/thread-maple',
+      step: 'click',
+      typed: ['Hi Jordan,\n\nFollowing up on Maple.'],
+    },
+    {
+      url: 'https://mail.example.test/mail?thread=maple',
+      step: 'type',
+      typed: [],
+    },
+  ]);
+});
+
+test('non-Enter keys and clicks on a non-submitting textbox skip the trust check when ancestor containers are present', async () => {
+  const url = 'https://mail.example.test/mail/u/0/#inbox/thread-maple';
+  const seen: Array<{ action: string; key?: string; selector?: string }> = [];
+  await taskFixture(
+    async (tools) => {
+      await call(tools, 'browser', { action: 'open', url });
+      await call(tools, 'browser', { action: 'click', selector: '#compose-body' });
+      await call(tools, 'browser', { action: 'press', key: 'Home' });
+      await call(tools, 'browser', { action: 'press', key: 'ArrowUp' });
+      await call(tools, 'browser', { action: 'press', key: 'a' });
+      await call(tools, 'browser', { action: 'press', key: 'Backspace' });
+      await call(tools, 'browser', { action: 'press', key: 'Enter' });
+      await call(tools, 'browser', {
+        action: 'type',
+        selector: '#compose-body',
+        text: 'Hi Jordan,\n\nFollowing up on Maple.',
+      });
+    },
+    {
+      browserStep: async ({ step }) => {
+        seen.push({
+          action: step.action,
+          ...('key' in step && step.key ? { key: step.key } : {}),
+          ...(step.selector ? { selector: step.selector } : {}),
+        });
+        return 'run';
+      },
+    },
+    {
+      computer: fakeComputer({
+        currentPage: async () => ({
+          origin: 'https://mail.example.test',
+          url,
+          controls: [
+            { role: 'textbox', name: 'Message Body' },
+            { role: 'region', name: 'Reply' },
+            { role: 'RootWebArea', name: 'Maple - Inbox - Mail' },
+          ],
+        }),
+        act: async () => ({ url, text: 'Synthetic webmail compose' }),
+      }),
+    },
+  );
+  assert.deepEqual(seen, [
+    { action: 'press', key: 'Enter' },
+    { action: 'type', selector: '#compose-body' },
+  ]);
+});
+
 test('links navigate without a check unless they send a known form', async () => {
   const seen: string[] = [];
   const url = 'https://example.com/results';
