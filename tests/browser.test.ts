@@ -38,6 +38,7 @@ import {
   redactBrowserUrl,
   type BrowserDiagnostic,
 } from '../src/providers/agent-browser/index.ts';
+import { primaryBrowserControl } from '../src/shared/browser-controls.ts';
 import {
   DaemonCommandError,
   DaemonTransportError,
@@ -3868,6 +3869,13 @@ describe('native browser controls', { concurrency: 3 }, () => {
         <section role="region" aria-label="Named region"><button id="blank"></button><input id="field"></section>
         <button id="named">Named exact button<div id="child"></div></button>
         <button type="button" aria-label="Outer action"><section role="region" aria-label="Wrap A"><section role="region" aria-label="Wrap B"><input id="nested-field" aria-label="Nested"></section></section></button>
+        <button type="button" aria-label="Delete account"><div role="combobox" aria-label="Search"><section role="region" aria-label="Wrap"><input id="combobox-nested-field" type="text" aria-label="Query"></section></div></button>
+        <button type="button"><div role="combobox"><section role="region" aria-label="Unnamed wrap"><input id="unnamed-button-nested-field" type="text"></section></div></button>
+        <button type="button" aria-label="Delete option"><div role="listbox" aria-label="Choices"><div role="group" aria-label="Group"><div id="listbox-nested-option" role="option">Item</div></div></div></button>
+        <details><summary aria-label="Toggle section"><section role="region" aria-label="Summary A"><section role="region" aria-label="Summary B"><input id="summary-nested-field" type="text" aria-label="Summary query"></section></section></summary></details>
+        <button type="button" aria-label="Delete heading"><div role="heading" aria-level="2" aria-label="Heading"><section role="region" aria-label="Heading wrap"><input id="heading-nested-field" type="text" aria-label="Heading query"></section></div></button>
+        <label for="label-delete"><div id="label-nested-textbox" contenteditable="true" role="textbox" aria-label="Labeled note">note</div></label><button id="label-delete" type="button">Delete via label</button>
+        <div role="combobox" aria-label="Standalone search"><section role="region" aria-label="Standalone wrap"><input id="standalone-combobox-field" type="text" aria-label="Standalone query"></section></div>
         <div id="custom" role="treeitem" aria-label="Named custom target" tabindex="0"></div>
         <form action="/submit" method="post" aria-label="Known form"><input id="known"></form>`);
       });
@@ -3950,6 +3958,83 @@ describe('native browser controls', { concurrency: 3 }, () => {
             ?.slice(1)
             .some(({ role, name }) => role === 'button' && name === 'Outer action'),
         );
+        assert.equal(primaryBrowserControl(nested.controls), undefined);
+        const comboboxNested = await computer.currentPage('target-name', {
+          action: 'click',
+          selector: '#combobox-nested-field',
+        });
+        assert.deepEqual(comboboxNested.controls?.[0], { role: 'textbox', name: 'Query' });
+        assert.ok(
+          comboboxNested.controls
+            ?.slice(1)
+            .some(({ role, name }) => role === 'button' && name === 'Delete account'),
+        );
+        assert.equal(primaryBrowserControl(comboboxNested.controls), undefined);
+        const unnamedButtonNested = await computer.currentPage('target-name', {
+          action: 'click',
+          selector: '#unnamed-button-nested-field',
+        });
+        assert.deepEqual(unnamedButtonNested.controls?.[0], {
+          role: 'textbox',
+          name: '',
+        });
+        assert.ok(
+          unnamedButtonNested.controls
+            ?.slice(1)
+            .some(({ role, name }) => role === 'button' && name === ''),
+        );
+        assert.equal(primaryBrowserControl(unnamedButtonNested.controls), undefined);
+        const listboxNested = await computer.currentPage('target-name', {
+          action: 'click',
+          selector: '#listbox-nested-option',
+        });
+        assert.deepEqual(listboxNested.controls?.[0], { role: 'option', name: 'Item' });
+        assert.ok(
+          listboxNested.controls
+            ?.slice(1)
+            .some(({ role, name }) => role === 'button' && name === 'Delete option'),
+        );
+        assert.equal(primaryBrowserControl(listboxNested.controls), undefined);
+        const summaryNested = await computer.currentPage('target-name', {
+          action: 'click',
+          selector: '#summary-nested-field',
+        });
+        assert.deepEqual(summaryNested.controls?.[0], {
+          role: 'textbox',
+          name: 'Summary query',
+        });
+        assert.ok(
+          summaryNested.controls
+            ?.slice(1)
+            .some(({ role, name }) => role === 'DisclosureTriangle' && name === 'Toggle section'),
+        );
+        assert.equal(primaryBrowserControl(summaryNested.controls), undefined);
+        const headingNested = await computer.currentPage('target-name', {
+          action: 'click',
+          selector: '#heading-nested-field',
+        });
+        assert.deepEqual(headingNested.controls?.[0], { role: 'textbox', name: 'Heading query' });
+        assert.ok(
+          headingNested.controls
+            ?.slice(1)
+            .some(({ role, name }) => role === 'button' && name === 'Delete heading'),
+        );
+        assert.equal(primaryBrowserControl(headingNested.controls), undefined);
+        const labelNested = await computer.currentPage('target-name', {
+          action: 'click',
+          selector: '#label-nested-textbox',
+        });
+        assert.deepEqual(labelNested.controls?.[0], { role: 'textbox', name: 'Labeled note' });
+        assert.ok(labelNested.controls?.slice(1).some(({ role }) => role === 'LabelText'));
+        assert.equal(primaryBrowserControl(labelNested.controls), undefined);
+        const standaloneCombobox = await computer.currentPage('target-name', {
+          action: 'click',
+          selector: '#standalone-combobox-field',
+        });
+        assert.deepEqual(primaryBrowserControl(standaloneCombobox.controls), {
+          role: 'textbox',
+          name: 'Standalone query',
+        });
       } finally {
         await computer.dispose();
         server.closeAllConnections();

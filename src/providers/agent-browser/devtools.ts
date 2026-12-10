@@ -1,3 +1,5 @@
+import { isPassiveBrowserAncestor } from '../../shared/browser-controls.ts';
+
 type FrameNode = {
   frame: { id: string; loaderId?: string; securityOrigin?: string };
   childFrames?: FrameNode[];
@@ -24,6 +26,7 @@ const interactiveRoles = new Set([
   'button',
   'checkbox',
   'combobox',
+  'DisclosureTriangle',
   'link',
   'listbox',
   'menu',
@@ -32,6 +35,7 @@ const interactiveRoles = new Set([
   'menuitemcheckbox',
   'menuitemradio',
   'option',
+  'PopUpButton',
   'radio',
   'searchbox',
   'slider',
@@ -39,6 +43,7 @@ const interactiveRoles = new Set([
   'switch',
   'tab',
   'textbox',
+  'ToggleButton',
   'tree',
   'treeitem',
 ]);
@@ -613,11 +618,22 @@ export async function openDevtools(url: string, targetId: string, signal?: Abort
         continue;
       }
       if (node.ignored) continue;
-      if (controls.length < 3 && (name || interactiveRoles.has(role))) {
+      const targetRole = controls[0]!.role;
+      const passive = isPassiveBrowserAncestor(targetRole, role);
+      if (controls.length < 3 && (name || !passive)) {
         controls.push({ role, name });
         continue;
       }
-      if (interactiveRoles.has(role) && !interactiveRoles.has(controls[controls.length - 1]!.role))
+      if (passive) continue;
+      const ancestors = controls.slice(1);
+      const hasNonPassive = ancestors.some(
+        (item) => !isPassiveBrowserAncestor(targetRole, item.role),
+      );
+      const hasInteractive = ancestors.some(
+        (item) =>
+          !isPassiveBrowserAncestor(targetRole, item.role) && interactiveRoles.has(item.role),
+      );
+      if (!hasNonPassive || (interactiveRoles.has(role) && !hasInteractive))
         controls[controls.length - 1] = { role, name };
     }
     return controls;

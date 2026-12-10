@@ -2814,14 +2814,50 @@ test('interactive ancestors still trigger the trust check while container-wrappe
         { role: 'RootWebArea', name: 'Birch - Inbox - Mail' },
       ],
     ],
+    [
+      '#combobox-wrapped-textbox',
+      [
+        { role: 'textbox', name: 'Search' },
+        { role: 'region', name: 'Wrap' },
+        { role: 'combobox', name: 'Recipients' },
+      ],
+    ],
+    [
+      '#listbox-wrapped-option',
+      [
+        { role: 'option', name: 'Drafts' },
+        { role: 'group', name: 'Folders' },
+        { role: 'listbox', name: 'Mailbox' },
+      ],
+    ],
+    [
+      '#summary-wrapped-textbox',
+      [
+        { role: 'textbox', name: 'Note' },
+        { role: 'region', name: 'Wrap' },
+        { role: 'DisclosureTriangle', name: 'Toggle section' },
+      ],
+    ],
+    [
+      '#label-wrapped-textbox',
+      [
+        { role: 'textbox', name: 'Labeled note' },
+        { role: 'LabelText', name: '' },
+        { role: 'RootWebArea', name: 'Birch - Inbox - Mail' },
+      ],
+    ],
     ['#send', [{ role: 'button', name: 'Send' }]],
   ]);
   await taskFixture(
     async (tools) => {
       await call(tools, 'browser', { action: 'open', url });
       await call(tools, 'browser', { action: 'check', selector: '#wrapped-checkbox' });
+      await call(tools, 'browser', { action: 'click', selector: '#combobox-wrapped-textbox' });
+      await call(tools, 'browser', { action: 'click', selector: '#listbox-wrapped-option' });
       await call(tools, 'browser', { action: 'click', selector: '#button-wrapped-textbox' });
       await call(tools, 'browser', { action: 'click', selector: '#button-wrapped-link' });
+      await call(tools, 'browser', { action: 'click', selector: '#summary-wrapped-textbox' });
+      await call(tools, 'browser', { action: 'click', selector: '#label-wrapped-textbox' });
       await call(tools, 'browser', { action: 'reload' });
       await call(tools, 'browser', { action: 'click', selector: '#send' });
       await call(tools, 'browser', { action: 'fill', selector: '@body', text: 'Birch draft.' });
@@ -2867,6 +2903,16 @@ test('interactive ancestors still trigger the trust check while container-wrappe
     {
       action: 'click',
       selector: '#button-wrapped-link',
+      typed: ['Checked: Attach signature'],
+    },
+    {
+      action: 'click',
+      selector: '#summary-wrapped-textbox',
+      typed: ['Checked: Attach signature'],
+    },
+    {
+      action: 'click',
+      selector: '#label-wrapped-textbox',
       typed: ['Checked: Attach signature'],
     },
     {

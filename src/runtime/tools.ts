@@ -34,8 +34,8 @@ import {
   BrowserActionError,
   type BrowserAction,
   type BrowserObservation,
-  type BrowserPage,
 } from '../ports/computer.ts';
+import { browserInputRoles, primaryBrowserControl } from '../shared/browser-controls.ts';
 import { fileBytes } from '../shared/files.ts';
 import { basename } from 'node:path';
 import { isMessageReaction } from '../shared/emoji.ts';
@@ -1062,101 +1062,7 @@ function pageKey(url: string) {
   }
 }
 
-const inputRoles = new Set([
-  'link',
-  'tab',
-  'switch',
-  'checkbox',
-  'radio',
-  'textbox',
-  'searchbox',
-  'combobox',
-  'spinbutton',
-  'listbox',
-  'option',
-]);
-
-const ancestorContainerRoles = new Set([
-  'RootWebArea',
-  'WebArea',
-  'document',
-  'Iframe',
-  'IframePresentational',
-  'application',
-  'article',
-  'alert',
-  'alertdialog',
-  'banner',
-  'blockquote',
-  'caption',
-  'cell',
-  'columnheader',
-  'complementary',
-  'contentinfo',
-  'definition',
-  'dialog',
-  'directory',
-  'feed',
-  'figure',
-  'FooterAsNonLandmark',
-  'form',
-  'generic',
-  'GenericContainer',
-  'grid',
-  'gridcell',
-  'group',
-  'HeaderAsNonLandmark',
-  'LayoutTable',
-  'LayoutTableCell',
-  'LayoutTableRow',
-  'list',
-  'listitem',
-  'log',
-  'main',
-  'marquee',
-  'math',
-  'navigation',
-  'none',
-  'note',
-  'paragraph',
-  'presentation',
-  'radiogroup',
-  'region',
-  'row',
-  'rowgroup',
-  'rowheader',
-  'search',
-  'section',
-  'Section',
-  'SectionWithoutName',
-  'sectionfooter',
-  'sectionheader',
-  'status',
-  'table',
-  'tablist',
-  'tabpanel',
-  'term',
-  'timer',
-  'toolbar',
-  'treegrid',
-]);
-
 const navigationActions = new Set(['open', 'reload', 'back', 'forward', 'tab_switch']);
-
-function primaryControl(controls: BrowserPage['controls']) {
-  const first = controls?.[0];
-  if (!first) return undefined;
-  return controls
-    .slice(1)
-    .every(
-      (ancestor) =>
-        ancestorContainerRoles.has(ancestor.role) ||
-        (first.role === 'option' && ancestor.role === 'listbox') ||
-        ((first.role === 'textbox' || first.role === 'searchbox') && ancestor.role === 'combobox'),
-    )
-    ? first
-    : undefined;
-}
 
 const commits = (step: BrowserAction) =>
   ['click', 'press', 'drag', 'accept_dialog', 'evaluate', 'select', 'check', 'uncheck'].includes(
@@ -1445,14 +1351,14 @@ export function nodTools(
     );
     checkSignal.throwIfAborted();
     syncTypedPage(page.url);
-    const control = primaryControl(page.controls);
+    const control = primaryBrowserControl(page.controls);
     const choice =
       ['check', 'uncheck'].includes(step.action) && control?.name
         ? `${step.action === 'check' ? 'Checked' : 'Unchecked'}: ${control.name}`
         : undefined;
     if (
       control &&
-      inputRoles.has(control.role) &&
+      browserInputRoles.has(control.role) &&
       (!page.submits || (control.role === 'link' && page.submits === 'unknown')) &&
       !page.dialog &&
       ['click', 'press', 'select', 'check', 'uncheck'].includes(step.action) &&
