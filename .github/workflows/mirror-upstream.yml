@@ -1,0 +1,28 @@
+name: Mirror upstream
+on:
+  schedule:
+    - cron: '17 3 * * *'   # nightly, 03:17 UTC
+  workflow_dispatch:        # "Run workflow" button for manual syncs
+permissions:
+  contents: read
+concurrency: mirror-upstream
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Mirror all branches and tags from n8n-io/nod
+        env:
+          TOKEN: ${{ secrets.MIRROR_TOKEN }}
+        run: |
+          git init -q mirror && cd mirror
+          git remote add upstream https://github.com/n8n-io/nod.git
+          git remote add origin "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git fetch --quiet --prune --tags upstream '+refs/heads/*:refs/remotes/upstream/*'
+          git push --force origin 'refs/remotes/upstream/*:refs/heads/*' 'refs/tags/*:refs/tags/*'
+      - name: Keep inherited upstream workflows disabled
+        env:
+          GH_TOKEN: ${{ secrets.MIRROR_TOKEN }}
+        run: |
+          gh workflow list --repo "$GITHUB_REPOSITORY" --all --json id,path,state \
+            --jq '.[] | select(.state=="active" and .path!=".github/workflows/mirror-upstream.yml") | .id' |
+          while read -r id; do gh workflow disable "$id" --repo "$GITHUB_REPOSITORY"; done
