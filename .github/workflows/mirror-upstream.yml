@@ -23,6 +23,11 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.MIRROR_TOKEN }}
         run: |
+          sleep 30   # let runs triggered by the push above get registered
           gh workflow list --repo "$GITHUB_REPOSITORY" --all --json id,path,state \
             --jq '.[] | select(.state=="active" and .path!=".github/workflows/mirror-upstream.yml") | .id' |
           while read -r id; do gh workflow disable "$id" --repo "$GITHUB_REPOSITORY"; done
+          # cancel any runs the mirrored push set off before they were disabled
+          gh run list --repo "$GITHUB_REPOSITORY" --limit 200 --json databaseId,status,workflowName \
+            --jq '.[] | select(.workflowName!="Mirror upstream" and (.status=="queued" or .status=="in_progress" or .status=="waiting" or .status=="pending")) | .databaseId' |
+          while read -r run; do gh run cancel "$run" --repo "$GITHUB_REPOSITORY" || true; done
