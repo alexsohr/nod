@@ -172,7 +172,15 @@ export function createTrust(options: {
       JSON.stringify({
         ...words,
         ...(words.userMessages
-          ? { userMessages: words.userMessages.map(({ id, ...message }) => message) }
+          ? {
+              userMessages: words.userMessages.map(({ id, ...message }) => ({
+                ...message,
+                text:
+                  message.text.length > 8_000
+                    ? `${message.text.slice(0, 4_000)}\n...[${message.text.length - 8_000} characters omitted]...\n${message.text.slice(-4_000)}`
+                    : message.text,
+              })),
+            }
           : {}),
         ...(words.scheduledInstructions
           ? {

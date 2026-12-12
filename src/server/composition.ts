@@ -727,6 +727,7 @@ export function createDefaultAdapters(
     models,
     agent: lazyPiAgent({
       resolve: (choice) => models.candidates(choice),
+      resolveLight: () => models.resolveClassification(),
       provider,
       model,
       sessionRoot: join(dataRoot, 'sessions'),
@@ -777,7 +778,8 @@ export function createDefaultAdapters(
       get provider() {
         return models.current.provider;
       },
-      resolve: () => models.candidates(undefined, true),
+      resolve: async () =>
+        (await models.resolveClassification()) ?? (await models.candidates(undefined, true)),
       configured: () => models.configured,
       traces,
     }),
