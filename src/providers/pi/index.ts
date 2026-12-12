@@ -815,7 +815,7 @@ export function createPiAgent(options: {
           name: tool.name === 'browser' ? 'nod_browser' : tool.name,
           label: tool.name.replaceAll('_', ' '),
           description: tool.description,
-          parameters: (tool.name === 'send_message' &&
+          parameters: ((tool.name === 'send_message' || tool.name === 'ask_user') &&
           (budget.compact || writesCardsUnaided(model.provider, model.id))
             ? {
                 ...tool.parameters,
@@ -835,10 +835,15 @@ export function createPiAgent(options: {
                     },
               }
             : { exposure: 'direct' as const }),
-          ...(tool.name === 'send_message' ? { prepareArguments: setCardAside } : {}),
+          ...(tool.name === 'send_message' || tool.name === 'ask_user'
+            ? { prepareArguments: setCardAside }
+            : {}),
           executionMode: tool.parallel ? 'parallel' : 'sequential',
           execute: async (id, prepared, signal) => {
-            const args = tool.name === 'send_message' ? restoreCard(prepared) : prepared;
+            const args =
+              tool.name === 'send_message' || tool.name === 'ask_user'
+                ? restoreCard(prepared)
+                : prepared;
             const started = early.get(id);
             early.delete(id);
             const active = activation?.getActiveTools() ?? [];
@@ -908,13 +913,18 @@ export function createPiAgent(options: {
                     'react_to_message',
                     'task',
                   ]);
-                  createCodemodeExtension({ mode: 'only', inlineBudget: 6_000, models: false })({
+                  createCodemodeExtension({ mode: 'only', inlineBudget: 1_500, models: false })({
                     ...pi,
                     registerTool: (tool) =>
                       pi.registerTool({
                         ...tool,
                         prepareLoadout: (loadout) => {
-                          const prepared = tool.prepareLoadout?.(loadout);
+                          const prepared = tool.prepareLoadout?.({
+                            ...loadout,
+                            callable: loadout.callable.filter(
+                              (entry) => !keepDirect.has(entry.name),
+                            ),
+                          });
                           if (!prepared?.hiddenDeclarations?.length) return prepared;
                           return {
                             ...prepared,
