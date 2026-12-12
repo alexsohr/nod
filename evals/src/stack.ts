@@ -495,7 +495,7 @@ export async function startStack(options: {
             model: model.name,
             apiKey: model.apiKey,
             resolve: (choice) => models.resolve(false, choice),
-            resolveLight: () => models.resolveClassification(),
+            resolveLight: (choice) => models.resolveClassification(false, choice),
             sessionRoot,
           }),
         ),

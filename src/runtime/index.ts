@@ -88,6 +88,15 @@ function toolProgress() {
         ? new InvalidToolCallsError(message)
         : new ToolFailureError(message);
     },
+    record(result: AgentToolOutcome) {
+      if (result.error === undefined) failures.delete(result.name);
+      else if (invalidToolCall.test(result.error) || repeatedToolFailure.test(result.error)) {
+        failures.set(result.name, {
+          count: (failures.get(result.name)?.count ?? 0) + 1,
+          error: result.error,
+        });
+      }
+    },
     stopped(results: AgentToolOutcome[] = []) {
       for (const result of results) {
         if (result.error === undefined) failures.delete(result.name);
@@ -715,7 +724,7 @@ export function createAgentRuntime(dependencies: {
         }
         if (
           coordinator &&
-          !nested &&
+          name !== 'codemode' &&
           taskStartRevision === revision &&
           !owed.length &&
           !handedOffTools.has(name)
@@ -725,6 +734,7 @@ export function createAgentRuntime(dependencies: {
           );
         if (
           context.spendingLimitReached &&
+          name !== 'codemode' &&
           !reportingTools.has(name) &&
           !(name === 'nod' && limitActions.has(String((params as { action?: unknown })?.action)))
         )
@@ -733,6 +743,7 @@ export function createAgentRuntime(dependencies: {
           );
         if (
           overBudget() &&
+          name !== 'codemode' &&
           !reportingTools.has(name) &&
           !(
             name === 'task' &&
@@ -928,6 +939,7 @@ export function createAgentRuntime(dependencies: {
             if (times)
               result = { ...result, content: [{ type: 'text', text: times }, ...result.content] };
           }
+          if (nested) progress.record({ name });
           end({ status: 'succeeded', output: fullOutput === undefined ? output : toolResult });
         } catch (error) {
           if (!stopped)
@@ -953,6 +965,7 @@ export function createAgentRuntime(dependencies: {
                   browserFailure ?? (error instanceof Error ? error.message : String(error)),
                 ),
               );
+          if (nested && !signal.aborted) progress.record({ name, error: failure });
           end({
             status: signal.aborted ? 'cancelled' : 'failed',
             error: failure,
