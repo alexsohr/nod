@@ -54,6 +54,7 @@ export function createTrust(options: {
   const { pool, ownerId } = options;
   const review = createTrustReview(options);
   const readSourceCache = new Map<string, TrustBasis>();
+  const readOnlyCache = new Map<string, true>();
 
   async function check(
     turn: TurnRef,
@@ -362,6 +363,11 @@ export function createTrust(options: {
         ])
       ).rows[0]?.rules?.trim() ?? '';
     const rules = await currentRules();
+    const cacheKey = JSON.stringify([action, args, schema, rules]);
+    if (readOnlyCache.has(cacheKey)) {
+      if ((await currentRules()) !== rules) return false;
+      return true;
+    }
     const input = {
       action: { name: action, arguments: args, schema },
       ...(rules ? { userRules: rules } : {}),
@@ -383,7 +389,15 @@ export function createTrust(options: {
     }).catch(() => undefined);
     signal.throwIfAborted();
     if ((await currentRules()) !== rules) return false;
-    return (result as { readOnly?: unknown } | undefined)?.readOnly === true;
+    const isReadOnly = (result as { readOnly?: unknown } | undefined)?.readOnly === true;
+    if (isReadOnly) {
+      if (readOnlyCache.size >= 256) {
+        const oldest = readOnlyCache.keys().next().value;
+        if (oldest !== undefined) readOnlyCache.delete(oldest);
+      }
+      readOnlyCache.set(cacheKey, true);
+    }
+    return isReadOnly;
   }
 
   async function answer(reply: string, signal?: AbortSignal) {

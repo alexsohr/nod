@@ -438,6 +438,78 @@ function recentImages(pi: ExtensionAPI) {
 }
 
 const keptResultCharacters = 2000;
+const maxToolCallDeltaBytes = 256_000;
+const maxToolCallWhitespaceRun = 4_096;
+const readLoopTools = new Set([
+  'nod_tool_search',
+  'skills',
+  'read_source',
+  'fetch_content',
+  'web_search',
+  'files',
+  'memory',
+]);
+
+function minifyJsonString(body: string) {
+  if (body.length < 180 || !body.includes('\n')) return body;
+  const trimmed = body.trim();
+  if (!(trimmed.startsWith('{') || trimmed.startsWith('['))) return body;
+  try {
+    const compact = JSON.stringify(JSON.parse(trimmed));
+    return compact.length < body.length ? compact : body;
+  } catch {
+    return body;
+  }
+}
+
+function compactToolText(text: string) {
+  const close = '</untrusted_tool_result>';
+  if (text.startsWith('<untrusted_tool_result ') && text.endsWith(close)) {
+    const split = text.indexOf('\n\n');
+    if (split < 0) return text;
+    const bodyStart = split + 2;
+    const bodyEnd = text.length - close.length - 1;
+    if (bodyEnd <= bodyStart || text[bodyEnd] !== '\n') return text;
+    const body = text.slice(bodyStart, bodyEnd);
+    const compacted = minifyJsonString(body);
+    return compacted === body ? text : text.slice(0, bodyStart) + compacted + '\n' + close;
+  }
+  return minifyJsonString(text);
+}
+
+function repairToolArgs(args: unknown, parameters: Record<string, unknown>) {
+  if (!args || typeof args !== 'object' || Array.isArray(args)) return args;
+  const properties = parameters.properties as Record<string, { type?: string }> | undefined;
+  if (!properties) return args;
+  let changed = false;
+  const next: Record<string, unknown> = { ...(args as Record<string, unknown>) };
+  for (const [key, value] of Object.entries(next)) {
+    if (typeof value !== 'string' || properties[key]?.type !== 'object') continue;
+    const trimmed = value.trim();
+    if (!trimmed.startsWith('{') || !trimmed.endsWith('}')) continue;
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        next[key] = parsed;
+        changed = true;
+      }
+    } catch {}
+  }
+  return changed ? next : args;
+}
+
+function isReadLoop(recent: string[]) {
+  const n = recent.length;
+  if (n >= 3 && recent[n - 1] === recent[n - 2] && recent[n - 2] === recent[n - 3]) return true;
+  if (
+    n >= 4 &&
+    recent[n - 1] === recent[n - 3] &&
+    recent[n - 2] === recent[n - 4] &&
+    recent[n - 1] !== recent[n - 2]
+  )
+    return true;
+  return false;
+}
 
 function earlierResults(started: number) {
   const prune = <T extends { role: string }>(messages: T[]) =>
@@ -640,14 +712,46 @@ export function createPiAgent(options: {
       const output = createContextOutput(input.workspace, input.ownerContext?.split('\n', 1)[0]);
       let toolCallCount = 1;
       let contextUsed = 0;
+      const recentReads: string[] = [];
       const boundedOutput = async (
         name: string,
         run: () => ReturnType<ToolDefinition['execute']>,
         signal?: AbortSignal,
         nested = false,
+        args?: unknown,
       ) => {
-        const result = await run();
-        if (nested) return result;
+        const raw = await run();
+        if (nested) return raw;
+        const compactedContent = raw.content.map((part) =>
+          part.type === 'text' ? { ...part, text: compactToolText(part.text) } : part,
+        );
+        let loopWarning = false;
+        if (!raw.isError && readLoopTools.has(name)) {
+          const action =
+            args && typeof args === 'object' && 'action' in args
+              ? String((args as { action?: unknown }).action ?? '')
+              : '';
+          const skipWrite =
+            (name === 'files' && ['write', 'edit', 'delete', 'move', 'copy'].includes(action)) ||
+            (name === 'memory' && !['search', 'list', 'read', 'get'].includes(action));
+          if (!skipWrite) {
+            try {
+              recentReads.push(name + ':' + JSON.stringify(args ?? {}));
+              if (recentReads.length > 8) recentReads.shift();
+              loopWarning = isReadLoop(recentReads);
+            } catch {}
+          }
+        }
+        const content = loopWarning
+          ? [
+              ...compactedContent,
+              {
+                type: 'text' as const,
+                text: 'Note: You already ran this exact read earlier in this turn with the same arguments. Use the result you already have or try a different approach.',
+              },
+            ]
+          : compactedContent;
+        const result = { ...raw, content };
         const text = result.content
           .flatMap((part) => (part.type === 'text' ? [part.text] : []))
           .join('\n');
@@ -720,11 +824,12 @@ export function createPiAgent(options: {
       const restart =
         restartable && prior.length > 0 && (cold || priorTokens > observerReuseTokens);
       const cached: { owner?: string; stable?: string[] } = { owner: input.ownerContext };
+      const idleMs = last !== undefined ? Date.now() - last.timestamp : 0;
       const keepCache =
-        restart &&
         model.api === 'anthropic-messages' &&
         last !== undefined &&
-        Date.now() - last.timestamp < longCache;
+        idleMs < longCache &&
+        (restart || (!ephemeral && idleMs >= 4 * 60_000));
       const scheduleCache = model.api === 'anthropic-messages' ? input.scheduleCache : undefined;
       if (keepCache || scheduleCache === 'long') {
         const stream = runtime.streamSimple.bind(runtime);
@@ -835,9 +940,11 @@ export function createPiAgent(options: {
                     },
               }
             : { exposure: 'direct' as const }),
-          ...(tool.name === 'send_message' || tool.name === 'ask_user'
-            ? { prepareArguments: setCardAside }
-            : {}),
+          prepareArguments:
+            tool.name === 'send_message' || tool.name === 'ask_user'
+              ? (args) =>
+                  setCardAside(repairToolArgs(args, tool.parameters as Record<string, unknown>))
+              : (args) => repairToolArgs(args, tool.parameters as Record<string, unknown>),
           executionMode: tool.parallel ? 'parallel' : 'sequential',
           execute: async (id, prepared, signal) => {
             const args =
@@ -865,6 +972,7 @@ export function createPiAgent(options: {
                   ).then((result) => ({ ...result, details: result.details ?? {} })),
                 signal,
                 id.includes('/'),
+                args,
               )),
               details: {},
             };
@@ -1213,7 +1321,7 @@ export function createPiAgent(options: {
               [...extension.tools.values()].map((tool) => tool.definition),
             ),
           ]
-            .filter((tool) => !budget.compact || tool.exposure !== 'deferred')
+            .filter((tool) => tool.exposure !== 'deferred')
             .flatMap((tool) => tool.promptGuidelines ?? []),
         ),
       ];
@@ -1287,8 +1395,10 @@ export function createPiAgent(options: {
         throw new Error('The agent service has stopped.');
       }
 
+      let liveContext: { tools?: Array<{ name: string }> } | undefined;
       const prepare = session.agent.prepareRequest;
       session.agent.prepareRequest = async (request, signal) => {
+        liveContext = request.context as { tools?: Array<{ name: string }> };
         for (const { sourceEntry, messages } of manager.buildSessionProjection().entries) {
           if (messages.length !== 1) continue;
           const message = messages[0]!;
@@ -1384,6 +1494,7 @@ export function createPiAgent(options: {
       };
       let textBlock: number | undefined;
       let thinking = { index: -1, text: '', scanned: 0, titled: false };
+      const toolStreamStats = new Map<number, { bytes: number; wsRun: number }>();
       let contextExhausted = false;
       let compaction:
         { id: string; started: number; error?: string; requests: AssistantMessage[] } | undefined;
@@ -1464,9 +1575,13 @@ export function createPiAgent(options: {
         if (event.type === 'message_start' && event.message.role === 'assistant') {
           textBlock = undefined;
           thinking = { index: -1, text: '', scanned: 0, titled: false };
+          toolStreamStats.clear();
           input.onEvent({ type: 'message_start' });
         }
-        if (event.type === 'turn_start') input.onEvent({ type: 'turn_start' });
+        if (event.type === 'turn_start') {
+          recentReads.length = 0;
+          input.onEvent({ type: 'turn_start' });
+        }
         if (event.type === 'auto_retry_start')
           input.onEvent({
             type: 'retry',
@@ -1483,7 +1598,25 @@ export function createPiAgent(options: {
             }
             textBlock = update.contentIndex;
           }
-          if (update.type === 'toolcall_end') startEarly(update.partial, update.contentIndex);
+          if (update.type === 'toolcall_delta') {
+            const stat = toolStreamStats.get(update.contentIndex) ?? { bytes: 0, wsRun: 0 };
+            const delta = update.delta ?? '';
+            stat.bytes += delta.length;
+            if (/^\s+$/.test(delta)) stat.wsRun += delta.length;
+            else {
+              const trailing = /\s+$/.exec(delta);
+              stat.wsRun = trailing ? trailing[0].length : 0;
+            }
+            toolStreamStats.set(update.contentIndex, stat);
+            if (stat.bytes > maxToolCallDeltaBytes || stat.wsRun > maxToolCallWhitespaceRun) {
+              toolStreamStats.delete(update.contentIndex);
+              void session.abort();
+            }
+          }
+          if (update.type === 'toolcall_end') {
+            toolStreamStats.delete(update.contentIndex);
+            startEarly(update.partial, update.contentIndex);
+          }
           if (update.type === 'toolcall_start' && textBlock !== undefined) {
             const call = update.partial.content[update.contentIndex];
             input.onEvent({
@@ -1516,6 +1649,28 @@ export function createPiAgent(options: {
           }
         }
         if (event.type === 'message_end' && event.message.role === 'assistant') {
+          const activeNow = activation?.getActiveTools() ?? [];
+          const missingDeferred = [
+            ...new Set(
+              event.message.content
+                .filter((part) => part.type === 'toolCall')
+                .map((part) => part.name)
+                .filter(
+                  (name) =>
+                    !activeNow.includes(name) &&
+                    tools.some((tool) => tool.name === name && tool.exposure === 'deferred'),
+                ),
+            ),
+          ];
+          if (missingDeferred.length) {
+            activation?.setActiveTools([...activeNow, ...missingDeferred]);
+            if (liveContext?.tools) {
+              const liveNames = new Set(liveContext.tools.map((tool) => tool.name));
+              for (const tool of session.agent.state.tools)
+                if (missingDeferred.includes(tool.name) && !liveNames.has(tool.name))
+                  liveContext.tools.push(tool);
+            }
+          }
           const overflow = isContextOverflow(event.message, model.contextWindow);
           toolCallCount = Math.max(
             1,

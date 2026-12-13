@@ -13,7 +13,12 @@ import { retryAssistantCall } from '@earendil-works/pi-ai/utils/retry';
 import { createPiModelRuntime } from './models.ts';
 import { failedBeforeAnswer } from './fallback.ts';
 import type { ModelAccess } from '../../ports/models.ts';
-import { lightestEffort, modelPricingSignature, type ModelSelection } from '../../shared/models.ts';
+import {
+  lighterEffort,
+  lightestEffort,
+  modelPricingSignature,
+  type ModelSelection,
+} from '../../shared/models.ts';
 import type { MemoryCurator } from '../../ports/memory-curator.ts';
 import { agentModels, memoryModels } from '../../shared/model-defaults.ts';
 import { piUsageMetrics } from './usage.ts';
@@ -190,7 +195,18 @@ export function createPiMemoryCurator(options: {
       let attempt = 0;
       const complete = async (overrideEffort?: typeof effort) => {
         attempt++;
-        const activeEffort = overrideEffort ?? effort;
+        const supportedEfforts = getSupportedThinkingLevels(model);
+        const requestedEffort =
+          overrideEffort ??
+          (task === 'check' || task === 'classify' || task === 'attention' || task === 'activity'
+            ? lightestEffort(supportedEfforts)
+            : task === 'plan' || task === 'recall'
+              ? lighterEffort(supportedEfforts, effort ?? 'medium')
+              : effort);
+        const activeEffort =
+          requestedEffort === 'off' && !supportedEfforts.includes('off')
+            ? lightestEffort(supportedEfforts)
+            : requestedEffort;
         const context: Context = {
           systemPrompt: instructions,
           messages: [

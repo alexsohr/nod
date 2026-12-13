@@ -612,7 +612,6 @@ export const toolDefinitions = {
       title: Type.String({ minLength: 1 }),
       instruction: Type.String({ minLength: 1 }),
     }),
-    true,
   ),
   ask_user: defineTool(
     'ask_user',
@@ -706,7 +705,7 @@ export const toolDefinitions = {
       },
       { additionalProperties: false },
     ),
-    true,
+    false,
     ['browser', 'sign_in', 'pay'],
   ),
   sign_in: defineTool(
@@ -801,7 +800,6 @@ export const toolDefinitions = {
         ),
       ),
     }),
-    true,
   ),
   computer: defineTool(
     'computer',
@@ -831,7 +829,6 @@ export const toolDefinitions = {
       role: Type.Optional(Type.String()),
       keys: Type.Optional(Type.String()),
     }),
-    true,
   ),
   manage_apps: defineTool(
     'manage_apps',
@@ -1007,7 +1004,6 @@ export const toolDefinitions = {
       name: Type.Optional(Type.String()),
       artifact: Type.Optional(uuid),
     }),
-    true,
   ),
   create_audio: defineTool(
     'create_audio',
