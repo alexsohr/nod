@@ -266,7 +266,11 @@ The prompt has three layers, built in [`src/runtime/prompt.ts`](https://github.c
 
 The prompt has a section for chat, tasks or background work. For small context windows, Nod shortens the instructions for chat, browser use and replies. It leaves out the [learned skill](/how-it-works/memory/#learned-skills) instructions. Guides load when the model needs their procedures. The shared prompt tells the model how to read the turn data. Pi adds its tool guidelines to that prompt.
 
-Nod gives the model a short description of the cards for `send_message` and `ask_user`. A question can use items, comparisons or flights. The [`visual-replies` guide](/how-it-works/skills/#the-task-guides) has the full schema. The server checks every card. After repeated errors in a reply card, Nod can send the text alone.
+When you start a task in chat, the task receives your original request. Nod omits the brief if it repeats the request or the completion condition.
+
+If you ask Nod to follow up until a service confirms a request, Nod schedules a status check. The instructions tell Nod to use the reference from the first submission and to avoid sending the request again.
+
+Nod gives the model a short description of the cards for `send_message` and `ask_user`. The model can draw a flowchart in chat with the diagram card. The card uses node IDs to connect the steps. A question can use items, comparisons or flights. The [`visual-replies` guide](/how-it-works/skills/#the-task-guides) has the full schema. The server checks every card. After repeated errors in a reply card, Nod can send the text alone.
 
 Each model request includes the active system prompt, tools and session history. The provider can reuse a matching prefix from its prompt cache. Building a prompt once does not remove it from later requests.
 
