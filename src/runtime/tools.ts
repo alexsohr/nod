@@ -1952,7 +1952,7 @@ export function nodTools(
       ...bind(toolDefinitions.bot, async ({ action, ...args }) =>
         confirm(await context.manage(`bot_${action}`, args)),
       ),
-      eager: !context.background || Boolean(context.taskContext),
+      eager: false,
     },
     bind(toolDefinitions.task, async (p) => {
       if (!context.task) throw new Error('Tasks are unavailable.');

@@ -1217,10 +1217,7 @@ export function createPiAgent(options: {
             .flatMap((tool) => tool.promptGuidelines ?? []),
         ),
       ];
-      if (guidelines.some((rule) => rule.includes('codemode')))
-        guidelines.push(
-          'Use codemode for multi-step workspace, web, app and Nod operations: batch independent calls with Promise.all/Promise.allSettled, filter/aggregate in JS, and return compact summaries so raw payloads never bloat context. Use direct calls for single quick actions or when inspecting images. Every call keeps its normal validation, owner authority, approval and stop checks. Await every call and inspect its result.',
-        );
+
       if (input.tools.some((tool) => tool.name === 'browser'))
         guidelines.push(
           'Use nod_browser for browser calls. In older procedures, browser means this tool.',

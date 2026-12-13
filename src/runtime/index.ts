@@ -1629,7 +1629,7 @@ export function createAgentRuntime(dependencies: {
       const opening = agent.open({
         ...execution,
         ...(context.model ? { model: context.model } : {}),
-        ...(!context.modelChosen && (context.taskContext || coordinator)
+        ...(!context.modelChosen && (context.taskContext || coordinator || context.proactivity)
           ? { lighterEffort: true }
           : {}),
         automatic: Boolean(context.automatic),
