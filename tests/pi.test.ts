@@ -9851,6 +9851,10 @@ test('Anthropic cache boundaries preserve the shared text, workspace suffix, lif
       true,
     ),
   );
+  assert.equal(
+    prefix,
+    systemPrompt({ ...sandbox.workspace, path: '/workspace/first' }, undefined, undefined, false),
+  );
   const bodies: Array<Record<string, any>> = [];
   for (const [path, cacheRetention] of [
     ['/workspace/first', undefined],
