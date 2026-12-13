@@ -8413,7 +8413,13 @@ test('a browser tool or a guide loads the tools that go with it', async (t) => {
   const url = 'https://people.example.test/in/synthetic';
   const browsing = { tools: browserTools, loads: ['sign_in', 'pay'] };
   for (const { calls, tools, loads } of [
-    { ...browsing, calls: [['nod_browser', { action: 'open', url }]] },
+    {
+      ...browsing,
+      calls: [
+        ['nod_tool_search', { query: 'nod_browser', limit: 1 }],
+        ['nod_browser', { action: 'open', url }],
+      ],
+    },
     {
       tools: ['skills', 'flights'],
       loads: ['flights'],
