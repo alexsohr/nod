@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path';
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { neutralised } from '../../shared/untrusted.ts';
 import {
   InMemoryCredentialStore,
   isContextOverflow,
@@ -449,9 +450,20 @@ const readLoopTools = new Set([
   'files',
   'memory',
 ]);
+const preserveFormattingTools = new Set([
+  'read',
+  'bash',
+  'edit',
+  'write',
+  'grep',
+  'find',
+  'ls',
+  'files',
+  'computer',
+]);
 
 function minifyJsonString(body: string) {
-  if (body.length < 180 || !body.includes('\n')) return body;
+  if (body.length < 180 || !body.includes('\n') || /\b\d{16,}\b/.test(body)) return body;
   const trimmed = body.trim();
   if (!(trimmed.startsWith('{') || trimmed.startsWith('['))) return body;
   try {
@@ -472,7 +484,9 @@ function compactToolText(text: string) {
     if (bodyEnd <= bodyStart || text[bodyEnd] !== '\n') return text;
     const body = text.slice(bodyStart, bodyEnd);
     const compacted = minifyJsonString(body);
-    return compacted === body ? text : text.slice(0, bodyStart) + compacted + '\n' + close;
+    return compacted === body
+      ? text
+      : text.slice(0, bodyStart) + neutralised(compacted) + '\n' + close;
   }
   return minifyJsonString(text);
 }
@@ -713,6 +727,7 @@ export function createPiAgent(options: {
       let toolCallCount = 1;
       let contextUsed = 0;
       const recentReads: string[] = [];
+      let streamGuardReason: string | undefined;
       const boundedOutput = async (
         name: string,
         run: () => ReturnType<ToolDefinition['execute']>,
@@ -722,11 +737,13 @@ export function createPiAgent(options: {
       ) => {
         const raw = await run();
         if (nested) return raw;
-        const compactedContent = raw.content.map((part) =>
-          part.type === 'text' ? { ...part, text: compactToolText(part.text) } : part,
-        );
+        const compactedContent = preserveFormattingTools.has(name)
+          ? raw.content
+          : raw.content.map((part) =>
+              part.type === 'text' ? { ...part, text: compactToolText(part.text) } : part,
+            );
         let loopWarning = false;
-        if (!raw.isError && readLoopTools.has(name)) {
+        if (!raw.isError && args !== undefined && readLoopTools.has(name)) {
           const action =
             args && typeof args === 'object' && 'action' in args
               ? String((args as { action?: unknown }).action ?? '')
@@ -895,7 +912,13 @@ export function createPiAgent(options: {
                 const output = await definition.execute(id, params, callSignal, onUpdate, context);
                 const bounded = id.includes('/')
                   ? output
-                  : await boundedOutput(definition.name, async () => output, callSignal);
+                  : await boundedOutput(
+                      definition.name,
+                      async () => output,
+                      callSignal,
+                      false,
+                      params,
+                    );
                 if (definition.name !== 'bash') return bounded;
                 const exitCode = (output.structuredContent as { exit_code?: unknown } | undefined)
                   ?.exit_code;
@@ -1285,6 +1308,7 @@ export function createPiAgent(options: {
                         ),
                       signal,
                       id.includes('/'),
+                      args,
                     ),
                   { nested: id.includes('/') },
                 );
@@ -1395,10 +1419,8 @@ export function createPiAgent(options: {
         throw new Error('The agent service has stopped.');
       }
 
-      let liveContext: { tools?: Array<{ name: string }> } | undefined;
       const prepare = session.agent.prepareRequest;
       session.agent.prepareRequest = async (request, signal) => {
-        liveContext = request.context as { tools?: Array<{ name: string }> };
         for (const { sourceEntry, messages } of manager.buildSessionProjection().entries) {
           if (messages.length !== 1) continue;
           const message = messages[0]!;
@@ -1578,10 +1600,7 @@ export function createPiAgent(options: {
           toolStreamStats.clear();
           input.onEvent({ type: 'message_start' });
         }
-        if (event.type === 'turn_start') {
-          recentReads.length = 0;
-          input.onEvent({ type: 'turn_start' });
-        }
+        if (event.type === 'turn_start') input.onEvent({ type: 'turn_start' });
         if (event.type === 'auto_retry_start')
           input.onEvent({
             type: 'retry',
@@ -1609,6 +1628,10 @@ export function createPiAgent(options: {
             }
             toolStreamStats.set(update.contentIndex, stat);
             if (stat.bytes > maxToolCallDeltaBytes || stat.wsRun > maxToolCallWhitespaceRun) {
+              streamGuardReason =
+                stat.bytes > maxToolCallDeltaBytes
+                  ? 'The model streamed an oversized tool call that exceeded the safety limit.'
+                  : 'The model streamed a repeated whitespace loop inside a tool call.';
               toolStreamStats.delete(update.contentIndex);
               void session.abort();
             }
@@ -1662,15 +1685,8 @@ export function createPiAgent(options: {
                 ),
             ),
           ];
-          if (missingDeferred.length) {
+          if (missingDeferred.length)
             activation?.setActiveTools([...activeNow, ...missingDeferred]);
-            if (liveContext?.tools) {
-              const liveNames = new Set(liveContext.tools.map((tool) => tool.name));
-              for (const tool of session.agent.state.tools)
-                if (missingDeferred.includes(tool.name) && !liveNames.has(tool.name))
-                  liveContext.tools.push(tool);
-            }
-          }
           const overflow = isContextOverflow(event.message, model.contextWindow);
           toolCallCount = Math.max(
             1,
@@ -1761,6 +1777,8 @@ export function createPiAgent(options: {
         readsAudio: readsNativeAudio(model) && Boolean(input.readAudio),
         compactContext: budget.compact,
         async prompt(text, images, audio, stablePrefixes) {
+          recentReads.length = 0;
+          streamGuardReason = undefined;
           cached.stable = stablePrefixes;
           const owner = input.ownerContext;
           const copy = manager.buildSessionContext().messages.findLast(isOwnerContext);
@@ -1775,7 +1793,9 @@ export function createPiAgent(options: {
                 triggerTurn: true,
               });
             else await session.prompt(text, { images, expandPromptTemplates: false });
+            if (streamGuardReason) throw new Error(streamGuardReason);
           } catch (error) {
+            if (streamGuardReason) throw new Error(streamGuardReason);
             throw modelRequestError(error);
           } finally {
             settings.applyOverrides({ compaction: budget.compaction, retry });
