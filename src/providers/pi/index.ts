@@ -902,41 +902,7 @@ export function createPiAgent(options: {
           },
           ...(input.restricted
             ? []
-            : [
-                (pi: ExtensionAPI) => {
-                  const keepDirect = new Set([
-                    'read',
-                    'nod_browser',
-                    'computer',
-                    'send_message',
-                    'ask_user',
-                    'react_to_message',
-                    'task',
-                  ]);
-                  createCodemodeExtension({ mode: 'only', inlineBudget: 1_500, models: false })({
-                    ...pi,
-                    registerTool: (tool) =>
-                      pi.registerTool({
-                        ...tool,
-                        prepareLoadout: (loadout) => {
-                          const prepared = tool.prepareLoadout?.({
-                            ...loadout,
-                            callable: loadout.callable.filter(
-                              (entry) => !keepDirect.has(entry.name),
-                            ),
-                          });
-                          if (!prepared?.hiddenDeclarations?.length) return prepared;
-                          return {
-                            ...prepared,
-                            hiddenDeclarations: prepared.hiddenDeclarations.filter(
-                              (name) => !keepDirect.has(name),
-                            ),
-                          };
-                        },
-                      }),
-                  });
-                },
-              ]),
+            : [createCodemodeExtension({ inlineBudget: 0, models: false })]),
           ...(deferred
             ? [
                 (pi: ExtensionAPI) =>
@@ -1253,7 +1219,7 @@ export function createPiAgent(options: {
       ];
       if (guidelines.some((rule) => rule.includes('codemode')))
         guidelines.push(
-          'Use codemode for multi-step workspace, web, app and Nod operations: batch reads, writes, searches, and app calls into one script with Promise.all/Promise.allSettled, filter/aggregate inside JS, and return only compact summaries so raw payloads never bloat context. Use direct calls for send_message, ask_user, react_to_message, task, and when you need to inspect images with read, nod_browser, or computer. Every call keeps its normal validation, owner authority, approval and stop checks. Read schemas with searchTools or describeTool when needed. Await every call and inspect its result.',
+          'Use codemode for multi-step workspace, web, app and Nod operations: batch independent calls with Promise.all/Promise.allSettled, filter/aggregate in JS, and return compact summaries so raw payloads never bloat context. Use direct calls for single quick actions or when inspecting images. Every call keeps its normal validation, owner authority, approval and stop checks. Await every call and inspect its result.',
         );
       if (input.tools.some((tool) => tool.name === 'browser'))
         guidelines.push(

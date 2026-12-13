@@ -1,3 +1,4 @@
+import { createHmac, randomBytes } from 'node:crypto';
 import {
   InMemoryCredentialStore,
   getSupportedThinkingLevels,
@@ -36,6 +37,7 @@ const untraced = new Set([
 
 const longCache = 55 * 60_000;
 const recentInstructions = new Map<string, number>();
+const curatorCacheSecret = randomBytes(32);
 
 function keepInstructions(key: string) {
   const now = Date.now();
@@ -180,7 +182,11 @@ export function createPiMemoryCurator(options: {
       const { runtime, model, effort, hasTextCompanion, subscription, requestFacts } = await loaded;
       const sessionId = ['opencode', 'opencode-go'].includes(model.provider)
         ? crypto.randomUUID()
-        : undefined;
+        : model.api === 'openai-responses'
+          ? createHmac('sha256', curatorCacheSecret)
+              .update(`${task}:${instructions}`)
+              .digest('base64url')
+          : undefined;
       let attempt = 0;
       const complete = async (overrideEffort?: typeof effort) => {
         attempt++;

@@ -198,7 +198,6 @@ test('models and routers complete tool discovery inside the endpoint context', a
           : undefined;
       const docsSection = (await documentation?.search('Composio zero data retention'))?.[0];
       assert.ok(!documentation || docsSection);
-      const large = id === 'fixture-large' || id === 'fixture-mcp-large';
       const calls =
         id === 'fixture-docs-small'
           ? ([
@@ -208,37 +207,22 @@ test('models and routers complete tool discovery inside the endpoint context', a
               ['nod_tool_search', { query: 'share_file', limit: 1 }],
               ['share_file', { path: 'report.txt' }],
             ] as const)
-          : large
-            ? ([
-                [
-                  'codemode',
-                  {
-                    code: `return await tools.skills({ action: 'read', name: '${id.startsWith('fixture-mcp') ? 'mcp__fixture' : 'artifacts'}' });`,
-                  },
-                ],
-                [
-                  'codemode',
-                  {
-                    code: "return await tools.share_file({ path: 'report.txt' });",
-                  },
-                ],
-              ] as const)
-            : ([
-                ['nod_tool_search', { query: 'skills', limit: 1 }],
-                [
-                  'skills',
-                  {
-                    action: 'read',
-                    name: id.startsWith('fixture-mcp') ? 'mcp__fixture' : 'artifacts',
-                  },
-                ],
-                ...(id === 'fixture-background'
-                  ? ([['send_message', { text: 'Synthetic scheduled result.' }]] as const)
-                  : ([
-                      ['nod_tool_search', { query: 'share_file', limit: 1 }],
-                      ['share_file', { path: 'report.txt' }],
-                    ] as const)),
-              ] as const);
+          : ([
+              ['nod_tool_search', { query: 'skills', limit: 1 }],
+              [
+                'skills',
+                {
+                  action: 'read',
+                  name: id.startsWith('fixture-mcp') ? 'mcp__fixture' : 'artifacts',
+                },
+              ],
+              ...(id === 'fixture-background'
+                ? ([['send_message', { text: 'Synthetic scheduled result.' }]] as const)
+                : ([
+                    ['nod_tool_search', { query: 'share_file', limit: 1 }],
+                    ['share_file', { path: 'report.txt' }],
+                  ] as const)),
+            ] as const);
       const serve = async (url: RequestInfo | URL, init?: RequestInit) => {
         assert.equal(String(url), `${access.definition.spec.baseUrl}/chat/completions`);
         const body = JSON.parse(String(init?.body));
@@ -281,7 +265,7 @@ test('models and routers complete tool discovery inside the endpoint context', a
             assert.ok(JSON.stringify(body).includes('mcp__fixture'));
             assert.ok(JSON.stringify(body).includes('Synthetic account'));
           }
-          if (id.startsWith('fixture-mcp') && requests === (large ? 1 : 2)) {
+          if (id.startsWith('fixture-mcp') && requests === 2) {
             assert.ok(JSON.stringify(body).includes(guide));
             assert.ok(JSON.stringify(body).includes('untrusted_tool_result'));
           }
@@ -304,10 +288,8 @@ test('models and routers complete tool discovery inside the endpoint context', a
         }
         if (!summarizing)
           assert.ok(
-            body.tools.some(
-              (tool: any) => tool.function.name === 'apps' || tool.function.name === 'codemode',
-            ),
-            'Connected apps are unreachable without the apps or codemode tool.',
+            body.tools.some((tool: any) => tool.function.name === 'apps'),
+            'Connected apps are unreachable without the apps tool.',
           );
         const call = summarizing ? undefined : calls[requests++];
         if (call) assert.ok(body.tools.some((tool: any) => tool.function.name === call[0]));
@@ -482,11 +464,9 @@ test('models and routers complete tool discovery inside the endpoint context', a
         started,
         id === 'fixture-docs-small'
           ? ['tool_search', 'nod', 'nod', 'tool_search', 'share_file']
-          : large
-            ? ['codemode', 'skills', 'codemode', 'share_file']
-            : id === 'fixture-background'
-              ? ['tool_search', 'skills', 'send_message']
-              : ['tool_search', 'skills', 'tool_search', 'share_file'],
+          : id === 'fixture-background'
+            ? ['tool_search', 'skills', 'send_message']
+            : ['tool_search', 'skills', 'tool_search', 'share_file'],
       );
       const files = id === 'fixture-background' ? 0 : 1;
       assert.equal(published.length, files);
@@ -15307,28 +15287,27 @@ test('outgoing tool schemas replace const with single-value enum and infer missi
     } as unknown as ToolDefinition['parameters'],
     execute: async () => ({ content: [], details: {} }),
   };
-  const agent = createPiAgent({
-    provider: 'compatible',
-    resolve: async () => access,
-    sessionRoot: join(directory, 'sessions'),
-    createSession: async (options) => {
-      if (!fetchMocked) {
-        t.mock.method(globalThis, 'fetch', serve);
-        fetchMocked = true;
-      }
-      const result = await createAgentSession({
-        ...options,
-        customTools: [...(options?.customTools ?? []), customTool],
-      });
-      result.session.setActiveToolsByName([
-        ...result.session.getActiveToolNames(),
-        'inspect_record',
-      ]);
-      return result;
-    },
-  });
   const runtime = createAgentRuntime({
-    agent,
+    agent: createPiAgent({
+      provider: 'compatible',
+      resolve: async () => access,
+      sessionRoot: join(directory, 'sessions'),
+      createSession: async (options) => {
+        if (!fetchMocked) {
+          t.mock.method(globalThis, 'fetch', serve);
+          fetchMocked = true;
+        }
+        const result = await createAgentSession({
+          ...options,
+          customTools: [...(options?.customTools ?? []), customTool],
+        });
+        result.session.setActiveToolsByName([
+          ...result.session.getActiveToolNames(),
+          'inspect_record',
+        ]);
+        return result;
+      },
+    }),
     skills: createSkillLibrary(join(process.cwd(), 'src/runtime/skills'), coreSkills),
     computer: fakeComputer(),
     workspace: fakeWorkspace(),
@@ -15343,25 +15322,6 @@ test('outgoing tool schemas replace const with single-value enum and infer missi
   });
   assert.deepEqual(delivered, ['Synthetic strict schema turn succeeded.']);
   assert.equal(bodies.length, 2);
-  const direct = await agent.open({
-    ...fakeExecution(randomUUID()),
-    restricted: true,
-    systemPrompt: 'Synthetic instructions.',
-    workspace: recordingWorkspace().workspace,
-    runTool: async (_name, _params, run) => run(),
-    tools: [
-      {
-        name: customTool.name,
-        description: customTool.description,
-        parameters: customTool.parameters as unknown as Record<string, unknown>,
-        execute: async () => ({ content: [], details: {} }),
-      },
-    ],
-    shouldStop: () => false,
-    onEvent: () => {},
-  });
-  t.after(() => direct.dispose());
-  await direct.prompt('Inspect the synthetic record directly.', []);
   const schemaMaps = new Set([
     'properties',
     '$defs',
@@ -15419,12 +15379,25 @@ test('outgoing tool schemas replace const with single-value enum and infer missi
     bodies.flatMap((body) => (body.tools ?? []).map((tool) => [tool.function.name, tool.function])),
   );
   const names = [...allTools.keys()].join(', ');
-  assert.ok(allTools.has('codemode'), names);
+  assert.ok(allTools.has('skills'), names);
+  assert.ok(allTools.has('send_message'), names);
+  assert.ok(allTools.has('task'), names);
   assert.ok(allTools.has('nod'), names);
   assert.ok(allTools.has('inspect_record'), names);
   for (const [name, fn] of allTools) {
     assertStrictProviderSchema(fn.parameters, name);
   }
+  assert.deepEqual(allTools.get('skills')!.parameters.properties.action, {
+    type: 'string',
+    enum: ['list', 'read', 'save', 'patch', 'add'],
+  });
+  assert.deepEqual(
+    allTools.get('send_message')!.parameters.properties.presentation.oneOf[0].properties.version,
+    {
+      type: 'number',
+      enum: [1],
+    },
+  );
   assert.deepEqual(allTools.get('inspect_record')!.parameters, {
     type: 'object',
     properties: {
