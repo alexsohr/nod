@@ -212,12 +212,6 @@ export function createTrust(options: {
     const permissionOf = ({ words: current }: typeof captured) =>
       JSON.stringify([current.userRules ?? '', current.standingInstruction ?? '']);
     const isReadSource = action === 'NOD_read_source' && !change;
-    const hasRestrictingWords = Boolean(
-      words.userRules ||
-      words.standingInstruction ||
-      words.userMessages?.length ||
-      words.scheduledInstructions?.length,
-    );
     const readSourceKey = isReadSource
       ? JSON.stringify([
           turn.turnId,
@@ -229,18 +223,13 @@ export function createTrust(options: {
           words.scheduledInstructions ? 'scheduled' : '',
         ])
       : undefined;
-    if (
-      isReadSource &&
-      (!hasRestrictingWords || (readSourceKey && readSourceCache.has(readSourceKey)))
-    ) {
+    const cachedBasis = readSourceKey ? readSourceCache.get(readSourceKey) : undefined;
+    if (isReadSource && cachedBasis) {
       signal?.throwIfAborted();
       unchanged();
       const latest = await context();
       if (permissionOf(latest) !== permissionOf(captured))
         throw new Error('The owner rules changed while this action was being checked.');
-      const cachedBasis: TrustBasis = (readSourceKey && readSourceCache.get(readSourceKey)) || {
-        kind: 'read',
-      };
       return { confirm: false, basis: cachedBasis, ...revision };
     }
     const replacesInstruction = Boolean(

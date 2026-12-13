@@ -448,7 +448,6 @@ export function createOnboardingSuggestions(options: {
   ownerId: string;
   observe?<T>(operation: () => Promise<T>): Promise<T>;
   curator: MemoryCurator;
-  inspectCurator?: MemoryCurator;
   answers(): Promise<string[]>;
   timeZone(): Promise<string | null>;
   telegram(): Promise<boolean>;
@@ -527,7 +526,7 @@ export function createOnboardingSuggestions(options: {
             .max(3),
         })
         .safeParse(
-          await (options.inspectCurator ?? options.curator).curate(
+          await options.curator.curate(
             {
               task: 'plan',
               instructions: discoveryInstructions,
