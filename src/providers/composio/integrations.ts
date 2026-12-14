@@ -93,28 +93,17 @@ export function providerFailure(action: string, result: Record<string, unknown>)
   });
   const dataError =
     data.error && typeof data.error === 'object' ? (data.error as Record<string, unknown>) : {};
-  const dataStatus =
-    typeof data.status === 'number'
-      ? data.status
-      : typeof data.status_code === 'number'
-        ? data.status_code
-        : typeof data.code === 'number'
-          ? data.code
-          : typeof dataError.status === 'number'
-            ? dataError.status
-            : typeof dataError.status_code === 'number'
-              ? dataError.status_code
-              : typeof dataError.code === 'number'
-                ? dataError.code
-                : undefined;
+  const transientStatus = (value: unknown): 429 | 503 | undefined =>
+    value === 429 || value === 503 ? value : undefined;
   const status =
-    dataStatus !== undefined
-      ? dataStatus
-      : typeof result.status === 'number'
-        ? result.status
-        : typeof result.status_code === 'number'
-          ? result.status_code
-          : undefined;
+    transientStatus(data.status) ??
+    transientStatus(data.status_code) ??
+    transientStatus(data.code) ??
+    transientStatus(dataError.status) ??
+    transientStatus(dataError.status_code) ??
+    transientStatus(dataError.code) ??
+    transientStatus(result.status) ??
+    transientStatus(result.status_code);
   const text = [...permissions, detail || JSON.stringify(result)].join('; ');
   const log = typeof result.logId === 'string' ? ` (Composio log ${result.logId})` : '';
   const message = `Composio could not complete ${action}: ${text.slice(0, 4000)}${log}`;
@@ -130,13 +119,7 @@ export function providerFailure(action: string, result: Record<string, unknown>)
     typeof data.error === 'string' &&
     /^(?:Slack API error:\s*)?ratelimited$/i.test(data.error.trim());
   const parsedStatus =
-    typeof status === 'number'
-      ? status
-      : statusMatch
-        ? Number(statusMatch[1])
-        : slackRateLimit
-          ? 429
-          : undefined;
+    status ?? (statusMatch ? Number(statusMatch[1]) : slackRateLimit ? 429 : undefined);
   return parsedStatus
     ? Object.assign(new Error(message), { status: parsedStatus })
     : new Error(message);

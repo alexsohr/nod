@@ -13238,6 +13238,24 @@ test('Composio failure envelopes reject with the provider error', async (t) => {
       },
       undefined,
     ],
+    [
+      'GMAIL_FETCH_EMAILS',
+      {
+        data: { successful: false, code: 401, error: { code: 403, message: 'Forbidden' } },
+        error: null,
+        resultType: 'completed',
+      },
+      undefined,
+    ],
+    [
+      'GMAIL_FETCH_EMAILS',
+      {
+        data: { successful: false, code: 500, error: 'Internal vendor error' },
+        error: null,
+        resultType: 'completed',
+      },
+      undefined,
+    ],
   ] as const) {
     result = failure;
     await assert.rejects(

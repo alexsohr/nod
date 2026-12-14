@@ -1587,7 +1587,13 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
   >();
   const maxCachedSchemas = 500;
   const schemaTtlMs = 15 * 60 * 1000;
+  function hasFullToolSchema(schema: Record<string, unknown>) {
+    if (schema.hasFullSchema === false) return false;
+    const fields = schema.inputSchema ?? schema.input_schema ?? schema.parameters;
+    return Boolean(fields && typeof fields === 'object' && !Array.isArray(fields));
+  }
   function rememberSchema(action: string, schema: Record<string, unknown>) {
+    if (!hasFullToolSchema(schema)) return;
     advertisedSchemas.delete(action);
     advertisedSchemas.set(action, { schema, cachedAt: Date.now() });
     if (advertisedSchemas.size > maxCachedSchemas) {

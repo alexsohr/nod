@@ -412,6 +412,7 @@ export const approvalCases = inParts(
                   'GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID',
                   'GMAIL_GET_DRAFT',
                   'GMAIL_UNCACHED_READ',
+                  'GMAIL_PARTIAL_SCHEMA_READ',
                   'GOOGLECALENDAR_EVENTS_GET',
                 ].includes(words.action?.name ?? '');
                 const readRequiresConsent =
@@ -2911,11 +2912,16 @@ export const approvalCases = inParts(
           appResult = { id: 'synthetic-draft', message: { id: 'synthetic-message' } };
           readOnlyActions.add('GMAIL_GET_DRAFT');
           readOnlyActions.add('GMAIL_UNCACHED_READ');
+          readOnlyActions.add('GMAIL_PARTIAL_SCHEMA_READ');
           const primeDraftSchema = async () => {
             toolSearch = {
               GMAIL_GET_DRAFT: {
                 description: 'Read one Gmail draft by ID.',
                 inputSchema: { type: 'object', properties: { draft_id: { type: 'string' } } },
+              },
+              GMAIL_PARTIAL_SCHEMA_READ: {
+                description: 'Indexed summary without full input schema.',
+                hasFullSchema: false,
               },
             };
             const primePrompt = `Synthetic prime schema ${randomUUID()}`;
@@ -2957,6 +2963,36 @@ export const approvalCases = inParts(
             });
 
             await primeDraftSchema();
+
+            await t.test(
+              'indexed hasFullSchema:false stub is not cached and does not retry',
+              async () => {
+                appRefusal = { status: 429 };
+                const before = executedApps.filter(
+                  (value) => value === 'GMAIL_PARTIAL_SCHEMA_READ',
+                ).length;
+                const prompt = `Synthetic owner retry partial schema ${randomUUID()}`;
+                plans.set(prompt, {
+                  tool: 'apps',
+                  action: 'GMAIL_PARTIAL_SCHEMA_READ',
+                  args: { id: 'synthetic-item' },
+                });
+                try {
+                  const response = await request('POST', '/api/messages', { text: prompt });
+                  assert.equal(response.statusCode, 200, response.body);
+                  const turn = response.json().turnId as string;
+                  ids.push(response.json().threadId as string);
+                  await waitFor(turn, 'succeeded|failed');
+                  await delay(100);
+                  assert.equal(
+                    executedApps.filter((value) => value === 'GMAIL_PARTIAL_SCHEMA_READ').length,
+                    before + 1,
+                  );
+                } finally {
+                  appRefusal = undefined;
+                }
+              },
+            );
 
             await t.test(
               'one uncoded 429 then success executes twice with advertised schema',
