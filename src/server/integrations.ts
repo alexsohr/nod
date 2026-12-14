@@ -1581,6 +1581,29 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
   }
 
   const offeredActions = new Set<string>();
+  const advertisedSchemas = new Map<
+    string,
+    { schema: Record<string, unknown>; cachedAt: number }
+  >();
+  const maxCachedSchemas = 500;
+  const schemaTtlMs = 15 * 60 * 1000;
+  function rememberSchema(action: string, schema: Record<string, unknown>) {
+    advertisedSchemas.delete(action);
+    advertisedSchemas.set(action, { schema, cachedAt: Date.now() });
+    if (advertisedSchemas.size > maxCachedSchemas) {
+      const oldest = advertisedSchemas.keys().next().value;
+      if (oldest !== undefined) advertisedSchemas.delete(oldest);
+    }
+  }
+  function toolSchema(action: string): Record<string, unknown> | undefined {
+    const entry = advertisedSchemas.get(action);
+    if (!entry) return undefined;
+    if (Date.now() - entry.cachedAt > schemaTtlMs) {
+      advertisedSchemas.delete(action);
+      return undefined;
+    }
+    return entry.schema;
+  }
   async function assertOffered(ownerId: string, action: string, signal?: AbortSignal) {
     assertOwner(ownerId);
     if (offeredActions.has(action) || !provider.configured || provider.connectionBackoff?.())
@@ -1751,6 +1774,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
     expectedBinding?: string,
     work: 'read' | 'background' | 'action' = 'action',
     discovery = false,
+    beforeDispatch?: () => Promise<void>,
   ) {
     assertOwner(ownerId);
     signal?.throwIfAborted();
@@ -1837,8 +1861,11 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
             signal?.throwIfAborted();
             return session.search(query, signal, schemaLimit);
           });
-          for (const action of Object.keys(found.tools as Record<string, unknown>))
+          for (const [action, schema] of Object.entries(found.tools as Record<string, unknown>)) {
             offeredActions.add(action);
+            if (schema && typeof schema === 'object')
+              rememberSchema(action, schema as Record<string, unknown>);
+          }
           const filteredTools = Object.fromEntries(
             Object.entries(found.tools as Record<string, unknown>).filter(([action]) => {
               const slug = matchingService(action, services);
@@ -2008,6 +2035,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
       turn,
       signal,
       expectedBinding,
+      beforeDispatch,
     );
   }
 
@@ -3077,6 +3105,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
     watchable,
     watchState,
     assertOffered,
+    toolSchema,
     execute,
     executeApproved,
     serviceWait,

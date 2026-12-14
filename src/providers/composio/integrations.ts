@@ -77,7 +77,7 @@ const accountRouting = z.object({
   }),
 });
 
-function providerFailure(action: string, result: Record<string, unknown>) {
+export function providerFailure(action: string, result: Record<string, unknown>) {
   const data =
     result.data && typeof result.data === 'object' ? (result.data as Record<string, unknown>) : {};
   const detail = [
@@ -91,6 +91,30 @@ function providerFailure(action: string, result: Record<string, unknown>) {
     const value = data[field] ?? result[field];
     return typeof value === 'string' && value ? [`${field}: ${shorten(value, 1000)}`] : [];
   });
+  const dataError =
+    data.error && typeof data.error === 'object' ? (data.error as Record<string, unknown>) : {};
+  const dataStatus =
+    typeof data.status === 'number'
+      ? data.status
+      : typeof data.status_code === 'number'
+        ? data.status_code
+        : typeof data.code === 'number'
+          ? data.code
+          : typeof dataError.status === 'number'
+            ? dataError.status
+            : typeof dataError.status_code === 'number'
+              ? dataError.status_code
+              : typeof dataError.code === 'number'
+                ? dataError.code
+                : undefined;
+  const status =
+    dataStatus !== undefined
+      ? dataStatus
+      : typeof result.status === 'number'
+        ? result.status
+        : typeof result.status_code === 'number'
+          ? result.status_code
+          : undefined;
   const text = [...permissions, detail || JSON.stringify(result)].join('; ');
   const log = typeof result.logId === 'string' ? ` (Composio log ${result.logId})` : '';
   const message = `Composio could not complete ${action}: ${text.slice(0, 4000)}${log}`;
@@ -98,7 +122,24 @@ function providerFailure(action: string, result: Record<string, unknown>) {
     /\b(?:missing_scope|insufficient_scope|ACCESS_TOKEN_SCOPE_INSUFFICIENT)\b|insufficient (?:authentication )?scopes/i.test(
       detail,
     );
-  return missingScope ? new IntegrationPermissionError(message) : new Error(message);
+  if (missingScope) return new IntegrationPermissionError(message);
+  const errorLine = typeof result.error === 'string' ? result.error.trim() : '';
+  const statusMatch = /^(?:HTTP\s*|status\s+)(429|503)\b/i.exec(errorLine);
+  const slackRateLimit =
+    data.ok === false &&
+    typeof data.error === 'string' &&
+    /^(?:Slack API error:\s*)?ratelimited$/i.test(data.error.trim());
+  const parsedStatus =
+    typeof status === 'number'
+      ? status
+      : statusMatch
+        ? Number(statusMatch[1])
+        : slackRateLimit
+          ? 429
+          : undefined;
+  return parsedStatus
+    ? Object.assign(new Error(message), { status: parsedStatus })
+    : new Error(message);
 }
 const schemaFields = z.record(z.string(), z.unknown());
 const toolSchemasResult = z.object({

@@ -13173,17 +13173,80 @@ test('Composio failure envelopes reject with the provider error', async (t) => {
     gmail: 'fixture-account',
     slack: 'fixture-account',
   });
-  for (const failure of [
-    { data: {}, error: 'Fixture rate limit', logId: 'log-fixture', resultType: 'failed' },
-    { data: {}, error: null, logId: 'log-fixture', resultType: 'failed' },
-    {
-      data: { successful: false, error: 'Fixture rate limit' },
-      error: null,
-      resultType: 'completed',
-    },
-  ]) {
+  for (const [action, failure, expectedStatus] of [
+    [
+      'GMAIL_SEND_EMAIL',
+      { data: {}, error: 'Fixture rate limit', logId: 'log-fixture', resultType: 'failed' },
+      undefined,
+    ],
+    [
+      'GMAIL_SEND_EMAIL',
+      { data: {}, error: null, logId: 'log-fixture', resultType: 'failed' },
+      undefined,
+    ],
+    [
+      'GMAIL_SEND_EMAIL',
+      {
+        data: { successful: false, status: 429, error: 'Fixture rate limit' },
+        error: null,
+        resultType: 'completed',
+      },
+      429,
+    ],
+    [
+      'SLACK_LIST_ALL_CHANNELS',
+      {
+        data: { ok: false, error: 'Slack API error: ratelimited' },
+        error: null,
+        resultType: 'completed',
+      },
+      429,
+    ],
+    [
+      'GMAIL_FETCH_EMAILS',
+      {
+        data: { successful: false, status_code: 503, error: 'Service unavailable' },
+        error: null,
+        resultType: 'completed',
+      },
+      503,
+    ],
+    [
+      'GMAIL_FETCH_EMAILS',
+      {
+        data: { successful: false, error: 'Mentioned HTTP 429 inside an email body' },
+        error: null,
+        resultType: 'completed',
+      },
+      undefined,
+    ],
+    [
+      'GMAIL_FETCH_EMAILS',
+      {
+        data: { successful: false, error: { code: 429, message: 'Quota exceeded' } },
+        error: null,
+        resultType: 'completed',
+      },
+      429,
+    ],
+    [
+      'GMAIL_FETCH_EMAILS',
+      {
+        data: { successful: false, error: 'Google API error 502: Bad gateway' },
+        error: null,
+        resultType: 'completed',
+      },
+      undefined,
+    ],
+  ] as const) {
     result = failure;
-    await assert.rejects(session.execute('GMAIL_SEND_EMAIL', {}, 'fixture-account'));
+    await assert.rejects(
+      session.execute(action, {}, 'fixture-account'),
+      (error: Error & { status?: number }) => {
+        assert.equal(error.status, expectedStatus);
+        return true;
+      },
+    );
   }
   for (const failure of [
     { error: 'HTTP 403: Permission denied.', data: {} },
