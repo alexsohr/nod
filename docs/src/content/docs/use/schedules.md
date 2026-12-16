@@ -126,7 +126,7 @@ The first time Nod messages you about something on its own, such as a calendar c
 
 ## Edit schedule details
 
-Select **Edit schedule** to review its name, instructions and timing together. Timing changes preview the next run without changing the saved schedule. **Save changes** applies only the fields you changed, so renaming a schedule keeps its next run. Editing the complete work instruction supplies a new complete instruction. A name or timing edit keeps the existing work and its permission limits. **Cancel** closes the editor without saving.
+Select **Edit schedule** to review its name, instructions and timing together. Timing changes preview the next run without changing the saved schedule. **Save changes** applies only the fields you changed, so renaming a schedule keeps its next run. If an old schedule has no complete record of your instructions, Nod pauses it when it is due. To run it again, edit the work instruction, save the complete text and resume the schedule. A name or timing edit keeps the existing work and its permission limits. **Cancel** closes the editor without saving.
 
 **Undo** restores the previous values only if no newer change has replaced them. The Undo notice stays available while you hover over it, focus it, or switch away from Nod. If the schedule changes while you edit, your draft stays open so you can review it.
 

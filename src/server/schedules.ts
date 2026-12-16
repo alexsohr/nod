@@ -34,6 +34,7 @@ import { lockKey } from './locks.ts';
 import { awakeMs } from './awake.ts';
 import { firstBrief, morningBriefCron, type ScheduleDefaultKey } from '../shared/morning-brief.ts';
 import {
+  hasOwnerInstructions,
   mergeOwnerInstructions,
   ownerEdit,
   validateInstructionChange,
@@ -232,6 +233,15 @@ interface RunRow {
   cursorAt: string;
   observation: ScheduleObservation | null;
   observedAt: Date | null;
+}
+
+function needsInstruction(authority: OwnerInstructions | null) {
+  return authority?.requiresReplacement || !hasOwnerInstructions(authority);
+}
+
+function requireInstruction(authority: OwnerInstructions | null) {
+  if (needsInstruction(authority))
+    throw invalid('Edit this schedule and save a complete work instruction before you start it.');
 }
 
 function invalid(message: string) {
@@ -539,6 +549,7 @@ export function createSchedules(dependencies: ScheduleDependencies) {
       ).rows[0];
       if (previous) return previous;
       assertRevision(row, input.expectedRevision);
+      requireInstruction(row.authority);
       if (await activeRun(client, id))
         throw Object.assign(
           new Error('This schedule already has a run in progress or waiting for your answer.'),
@@ -634,17 +645,27 @@ export function createSchedules(dependencies: ScheduleDependencies) {
       return;
     }
     const watched = (
-      await pool.query<Pick<ScheduleRow, 'watch' | 'kind'>>(
-        'SELECT watch,kind FROM schedules WHERE id=$1 AND owner_id=$2 AND enabled AND job_id=$3 AND revision=$4 AND next_run_at=$5',
+      await pool.query<Pick<ScheduleRow, 'watch' | 'kind' | 'authority'>>(
+        'SELECT watch,kind,authority FROM schedules WHERE id=$1 AND owner_id=$2 AND enabled AND job_id=$3 AND revision=$4 AND next_run_at=$5',
         [job.data.scheduleId, ownerId, job.id, job.data.revision, job.data.scheduledFor],
       )
     ).rows[0];
+    if (!watched) return;
+    if (needsInstruction(watched.authority)) {
+      job.signal.throwIfAborted();
+      const paused = await pool.query(
+        'UPDATE schedules SET enabled=false,job_id=NULL,next_run_at=NULL,revision=revision+1 WHERE id=$1 AND owner_id=$2 AND enabled AND job_id=$3 AND revision=$4 AND next_run_at=$5',
+        [job.data.scheduleId, ownerId, job.id, job.data.revision, job.data.scheduledFor],
+      );
+      if (paused.rowCount) refresh();
+      return;
+    }
     const marker =
-      watched?.kind === 'recurring' && watched.watch?.length
+      watched.kind === 'recurring' && watched.watch?.length
         ? await dependencies.watchState?.(watched.watch).catch(() => null)
         : null;
     job.signal.throwIfAborted();
-    if (watched?.kind === 'recurring') await cancelWaitingRun(job.data.scheduleId);
+    if (watched.kind === 'recurring') await cancelWaitingRun(job.data.scheduleId);
     job.signal.throwIfAborted();
     const accepted = await transaction(async (client) => {
       const row = (
@@ -1543,6 +1564,7 @@ export function createSchedules(dependencies: ScheduleDependencies) {
           : fresh
             ? mergeOwnerInstructions(previous.authority, fresh)
             : previous.authority;
+      if (input.enabled === true) requireInstruction(authorized);
       await cancelPending(client, previous);
       const timingChanged = ['kind', 'cron', 'runAt', 'timeZone', 'enabled'].some(
         (key) => key in input,

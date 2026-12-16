@@ -3008,10 +3008,25 @@ test(
             validateOwnerInstructions(db.pool, ownerId, await incompleteEvidence()),
             /changes without source records/,
           );
+          const blocked = await runNow(await saved(incomplete.id));
+          assert.equal(blocked.statusCode, 400, blocked.body);
+          assert.equal((await saved(incomplete.id)).activeRun, null);
+          const stale = await jobFor(incomplete.id);
+          await deliver([stale]);
+          const paused = await saved(incomplete.id);
+          assert.equal(paused.enabled, false);
+          assert.equal(paused.nextRun, null);
+          assert.equal((await runs(incomplete.id)).length, 0);
+          assert.equal(
+            (await request('PATCH', `/api/schedules/${incomplete.id}`, { enabled: true }))
+              .statusCode,
+            400,
+          );
           const replacement = await request('PATCH', `/api/schedules/${incomplete.id}`, {
             prompt: 'Read the synthetic report. Never send email.',
           });
           assert.equal(replacement.statusCode, 200, replacement.body);
+          await deliver([stale]);
           assert.equal((await runNow(await saved(incomplete.id))).statusCode, 200);
           await personal.initialize({ workers: false });
           assert.deepEqual(
