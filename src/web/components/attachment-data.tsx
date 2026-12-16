@@ -24,6 +24,7 @@ import {
   applyCsvEdits,
   applyWorkbookEdits,
   cellKey,
+  formatExcelDate,
   hasUnsupportedXlsxParts,
   isDateNumberFormat,
   isEditableSheet,
@@ -611,6 +612,7 @@ async function readWorkbook(buffer: ArrayBuffer): Promise<Sheet[]> {
     cellNF: true,
     sheetRows: previewRows,
   });
+  const date1904 = Boolean(workbook.Workbook?.WBProps?.date1904);
   return workbook.SheetNames.map((name) => {
     const sheet = workbook.Sheets[name];
     const range = sheet['!ref'] ? utils.decode_range(sheet['!ref']) : null;
@@ -647,8 +649,12 @@ async function readWorkbook(buffer: ArrayBuffer): Promise<Sheet[]> {
               const formatted = String(cell ?? '');
               if (formatted.length > previewCellLength || rawCell?.f) {
                 readOnlyCells.add(`${r}:${c}`);
-              } else if (rawCell?.t === 'n' && rawCell.v !== undefined) {
-                if (!isDateNumberFormat(rawCell.z)) editRow[c] = String(rawCell.v);
+              } else if (rawCell?.t === 'n' && typeof rawCell.v === 'number') {
+                editRow[c] = isDateNumberFormat(rawCell.z)
+                  ? formatExcelDate(rawCell.v, rawCell.z, date1904)
+                  : String(rawCell.v);
+              } else if (rawCell?.t === 'd' && rawCell.v instanceof Date) {
+                editRow[c] = formatExcelDate(rawCell.v, rawCell.z, date1904);
               } else if (rawCell?.t === 'b' && rawCell.v !== undefined) {
                 editRow[c] = rawCell.v ? 'TRUE' : 'FALSE';
               } else if (typeof rawCell?.v === 'string' && rawCell.v.length > previewCellLength) {

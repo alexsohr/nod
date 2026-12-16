@@ -45,6 +45,8 @@ export function ArtifactWorkspace({
   const [savedItems, setSavedItems] = useState<
     { previousId: string; source?: 'drafts'; item: ImagePreview }[]
   >([]);
+  const savedItemsRef = useRef(savedItems);
+  savedItemsRef.current = savedItems;
   const trigger = useRef<AttachmentTrigger | null>(null);
   const baseItems = state?.source === 'drafts' ? drafts : files;
   const items = useMemo(() => {
@@ -112,12 +114,21 @@ export function ArtifactWorkspace({
     current ?? (retained.current && items.find((item) => item.id === retained.current!.id));
   const open = useCallback((id: string, from?: AttachmentTrigger, source?: 'drafts') => {
     trigger.current = from ?? null;
-    setSavedItems([]);
-    setState({ id, source });
+    let targetId = id;
+    const seen = new Set<string>([targetId]);
+    for (;;) {
+      const next = savedItemsRef.current.find(
+        (entry) =>
+          entry.source === source && entry.previousId === targetId && !seen.has(entry.item.id),
+      );
+      if (!next) break;
+      targetId = next.item.id;
+      seen.add(targetId);
+    }
+    setState({ id: targetId, source });
   }, []);
   const close = useCallback(() => {
     setState(null);
-    setSavedItems([]);
     setFailure('');
     restoreAttachmentFocus(trigger.current);
   }, []);

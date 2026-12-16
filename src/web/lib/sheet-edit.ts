@@ -4,7 +4,8 @@ import { csvDelimiter } from './convert';
 
 const plainNumber = /^-?(?:0|[1-9]\d{0,14})(?:\.\d+)?$/;
 const percentNumber = /^-?(?:0|[1-9]\d{0,14})(?:\.\d+)?%$/;
-const isoDate = /^(\d{4})-(\d{2})-(\d{2})$/;
+const isoDateTime = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/;
+const timeOnly = /^(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*([ap]m))?$/i;
 const unsupportedXlsxEntry =
   /^xl\/(?:charts|drawings|media|pivotTables|pivotCache|slicers|timelines|tables|activeX|embeddings|threadedComments)\/|^xl\/(?:vbaProject\.bin|comments\d*\.xml)$/i;
 
@@ -165,21 +166,85 @@ export function applyCsvEdits(
   return serializeCsv(rows, delimiter, bom, lineEnding, trailingNewline);
 }
 
-function parseIsoDateSerial(value: string): number | null {
-  const match = isoDate.exec(value.trim());
-  if (!match) return null;
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  const utc = Date.UTC(year, month - 1, day);
-  const check = new Date(utc);
-  if (
-    check.getUTCFullYear() !== year ||
-    check.getUTCMonth() !== month - 1 ||
-    check.getUTCDate() !== day
-  )
-    return null;
-  return (utc - Date.UTC(1899, 11, 30)) / 86_400_000;
+export function formatExcelDate(value: number | Date, format: unknown, date1904 = false): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const formatText =
+    typeof format === 'string' ? format.replace(/"[^"]*"|\\.|\[[^\]]*\]/g, '') : '';
+  const hasTimeFormat = /[hs]/i.test(formatText);
+  const hasDateFormat = /[yd]/i.test(formatText);
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) return '';
+    if (value >= 0 && value < 1 && (hasTimeFormat || !hasDateFormat)) {
+      const totalSeconds = Math.round(value * 86_400);
+      const hours = Math.floor(totalSeconds / 3600) % 24;
+      const minutes = Math.floor((totalSeconds % 3600) / 60);
+      const seconds = totalSeconds % 60;
+      return seconds
+        ? `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`
+        : `${pad(hours)}:${pad(minutes)}`;
+    }
+    const epoch = date1904 ? Date.UTC(1904, 0, 1) : Date.UTC(1899, 11, 30);
+    const date = new Date(epoch + Math.round(value * 86_400_000));
+    const ymd = `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}`;
+    const hours = date.getUTCHours();
+    const minutes = date.getUTCMinutes();
+    const seconds = date.getUTCSeconds();
+    if (!hasTimeFormat && hours === 0 && minutes === 0 && seconds === 0) return ymd;
+    const hms = seconds
+      ? `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`
+      : `${pad(hours)}:${pad(minutes)}`;
+    return `${ymd} ${hms}`;
+  }
+  const ymd = `${value.getUTCFullYear()}-${pad(value.getUTCMonth() + 1)}-${pad(value.getUTCDate())}`;
+  const hours = value.getUTCHours();
+  const minutes = value.getUTCMinutes();
+  const seconds = value.getUTCSeconds();
+  if (!hasTimeFormat && hours === 0 && minutes === 0 && seconds === 0) return ymd;
+  const hms = seconds
+    ? `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`
+    : `${pad(hours)}:${pad(minutes)}`;
+  return `${ymd} ${hms}`;
+}
+
+function parseDateTimeSerial(value: string, date1904 = false): number | null {
+  const trimmed = value.trim();
+  const dt = isoDateTime.exec(trimmed);
+  if (dt) {
+    const year = Number(dt[1]);
+    const month = Number(dt[2]);
+    const day = Number(dt[3]);
+    const hours = dt[4] !== undefined ? Number(dt[4]) : 0;
+    const minutes = dt[5] !== undefined ? Number(dt[5]) : 0;
+    const seconds = dt[6] !== undefined ? Number(dt[6]) : 0;
+    if (hours > 23 || minutes > 59 || seconds > 59) return null;
+    const utc = Date.UTC(year, month - 1, day, hours, minutes, seconds);
+    const check = new Date(utc);
+    if (
+      check.getUTCFullYear() !== year ||
+      check.getUTCMonth() !== month - 1 ||
+      check.getUTCDate() !== day
+    )
+      return null;
+    const epoch = date1904 ? Date.UTC(1904, 0, 1) : Date.UTC(1899, 11, 30);
+    return (utc - epoch) / 86_400_000;
+  }
+  const tm = timeOnly.exec(trimmed);
+  if (tm) {
+    let hours = Number(tm[1]);
+    const minutes = Number(tm[2]);
+    const seconds = tm[3] !== undefined ? Number(tm[3]) : 0;
+    const meridiem = tm[4]?.toLowerCase();
+    if (minutes > 59 || seconds > 59) return null;
+    if (meridiem) {
+      if (hours < 1 || hours > 12) return null;
+      if (meridiem === 'pm' && hours !== 12) hours += 12;
+      if (meridiem === 'am' && hours === 12) hours = 0;
+    } else if (hours > 23) {
+      return null;
+    }
+    return (hours * 3600 + minutes * 60 + seconds) / 86_400;
+  }
+  return null;
 }
 
 export async function applyWorkbookEdits(
@@ -195,6 +260,7 @@ export async function applyWorkbookEdits(
     cellFormula: true,
     cellNF: true,
   });
+  const date1904 = Boolean(workbook.Workbook?.WBProps?.date1904);
   const touched = new Set<number>([...addedRows.keys(), ...addedCols.keys()]);
   for (const key of edits.keys()) touched.add(parseCellKey(key)[0]);
   for (const sheetIndex of touched) {
@@ -238,7 +304,7 @@ export async function applyWorkbookEdits(
       const previousDate = previous?.t === 'd' || isDateNumberFormat(previousFormat);
       const previousPercent = isPercentNumberFormat(previousFormat);
       if (previousDate) {
-        const serial = parseIsoDateSerial(value);
+        const serial = parseDateTimeSerial(value, date1904);
         if (serial !== null) {
           sheet[address] = {
             ...style,

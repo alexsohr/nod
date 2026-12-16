@@ -36,6 +36,7 @@ import {
   applyCsvEdits,
   applyWorkbookEdits,
   cellKey,
+  formatExcelDate,
   hasUnsupportedXlsxParts,
   isValidUtf8,
 } from '../src/web/lib/sheet-edit.ts';
@@ -1241,12 +1242,17 @@ test('spreadsheet edits preserve full CSV and XLSX workbooks, quoting, types and
   const { read, utils, write } = await import('@e965/xlsx');
   const workbook = utils.book_new();
   const budgetSheet = utils.aoa_to_sheet([
-    ['Name', 'Amount', 'Rate', 'Date'],
-    ['Alpha', 10, 0.12, 46023],
-    ['Beta', 20, 0.25, 46024],
+    ['Name', 'Amount', 'Rate', 'Date', 'When', 'Time'],
+    ['Alpha', 10, 0.12, 46023, 46023.604166666664, 0.6041666666666666],
+    ['Beta', 20, 0.25, 46024, 46024.375, 0.375],
   ]);
   budgetSheet.C2.z = '0%';
-  budgetSheet.D2.z = 'yyyy-mm-dd';
+  budgetSheet.D2.z = 'm/d/yy';
+  budgetSheet.E2.z = 'm/d/yy h:mm';
+  budgetSheet.F2.z = 'h:mm AM/PM';
+  assert.equal(formatExcelDate(46023, 'm/d/yy'), '2026-01-01');
+  assert.equal(formatExcelDate(46023.604166666664, 'm/d/yy h:mm'), '2026-01-01 14:30');
+  assert.equal(formatExcelDate(0.6041666666666666, 'h:mm AM/PM'), '14:30');
   utils.book_append_sheet(workbook, budgetSheet, 'Budget');
   utils.book_append_sheet(workbook, utils.aoa_to_sheet([['Keep', 99]]), 'Notes');
   const original = write(workbook, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
@@ -1258,6 +1264,8 @@ test('spreadsheet edits preserve full CSV and XLSX workbooks, quoting, types and
       [cellKey(0, 2, 0), 'Gamma'],
       [cellKey(0, 1, 2), '15%'],
       [cellKey(0, 1, 3), '2026-03-15'],
+      [cellKey(0, 1, 4), '2026-03-15 16:45'],
+      [cellKey(0, 1, 5), '4:45 PM'],
       [cellKey(0, 3, 1), '=== done'],
     ]),
     new Map([[0, 1]]),
@@ -1271,7 +1279,14 @@ test('spreadsheet edits preserve full CSV and XLSX workbooks, quoting, types and
   assert.equal(reopened.Sheets.Budget.C2.v, 0.15);
   assert.equal(reopened.Sheets.Budget.C2.z, '0%');
   assert.equal(reopened.Sheets.Budget.D2.t, 'n');
-  assert.equal(reopened.Sheets.Budget.D2.z, 'yyyy-mm-dd');
+  assert.equal(reopened.Sheets.Budget.D2.z, 'm/d/yy');
+  assert.equal(formatExcelDate(reopened.Sheets.Budget.D2.v, 'm/d/yy'), '2026-03-15');
+  assert.equal(reopened.Sheets.Budget.E2.t, 'n');
+  assert.equal(reopened.Sheets.Budget.E2.z, 'm/d/yy h:mm');
+  assert.equal(formatExcelDate(reopened.Sheets.Budget.E2.v, 'm/d/yy h:mm'), '2026-03-15 16:45');
+  assert.equal(reopened.Sheets.Budget.F2.t, 'n');
+  assert.equal(reopened.Sheets.Budget.F2.z, 'h:mm AM/PM');
+  assert.equal(formatExcelDate(reopened.Sheets.Budget.F2.v, 'h:mm AM/PM'), '16:45');
   assert.equal(reopened.Sheets.Budget.B4.t, 's');
   assert.equal(reopened.Sheets.Budget.B4.v, '=== done');
   assert.equal(reopened.Sheets.Budget.B4.f, undefined);
