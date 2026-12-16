@@ -1601,7 +1601,19 @@ test('WhatsApp keeps a linked device through outages and stops after repeated 40
     me: { id: '12025550102:1@s.whatsapp.net', name: 'Fixture' },
   });
   scanned.events.emit('connection.update', { isNewLogin: true });
+  const linking = scanned.events;
+  linking.emit('connection.update', {
+    connection: 'close',
+    lastDisconnect: { error: { output: { statusCode: 515 } } },
+  });
   await settle();
+  assert.notEqual(scanned.events, linking);
+  assert.equal((await scanned.transport.pairing!()).state, 'connecting');
+  assert.equal(scanned.transport.channels[0].error, undefined);
+  let connected = 0;
+  scanned.transport.onInput!(() => connected++);
+  scanned.events.emit('connection.update', { connection: 'open' });
+  assert.equal(connected, 1);
   await fiveMinutes();
   assert.notEqual((await scanned.transport.pairing!()).state, 'expired');
   assert.match(saved.get('creds') ?? '', /12025550102/);
@@ -1616,6 +1628,13 @@ test('WhatsApp keeps a linked device through outages and stops after repeated 40
   linked.events.emit('connection.update', { connection: 'open' });
   assert.equal((await linked.transport.pairing!()).state, 'connected');
   linked.events.emit('connection.update', serverError);
+  original.emit('connection.update', { connection: 'open' });
+  original.emit('connection.update', {
+    connection: 'close',
+    lastDisconnect: { error: { output: { statusCode: 401 } } },
+  });
+  assert.equal((await linked.transport.pairing!()).state, 'disconnected');
+  assert.equal(linked.transport.channels[0].available, false);
   await fiveMinutes();
   assert.notEqual(linked.events, original);
   assert.equal((await linked.transport.pairing!()).state, 'connecting');
