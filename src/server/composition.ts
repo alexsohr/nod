@@ -874,7 +874,7 @@ export function createDefaultAdapters(
   };
 }
 
-function transientAppFailure(error: unknown): { coded: boolean; refusal: boolean } | undefined {
+function transientAppFailure(error: unknown): { coded: boolean } | undefined {
   const failure = z
     .object({
       upstreamStatus: z.number().optional(),
@@ -890,10 +890,7 @@ function transientAppFailure(error: unknown): { coded: boolean; refusal: boolean
       ? failure.data.reason === 'timeout' || failure.data.reason === 'unavailable'
       : status === 429 || (status >= 500 && status <= 599);
   if (!transient) return undefined;
-  return {
-    coded: connectionCode(failure.data.code) !== undefined,
-    refusal: status === 429 || status === 503,
-  };
+  return { coded: connectionCode(failure.data.code) !== undefined };
 }
 
 const devTools = developmentMode && !desktopMode;
@@ -3165,9 +3162,7 @@ async function initializeApplication(
             const failure =
               scheduled && work === 'background' ? transientAppFailure(error) : undefined;
             if (!failure) throw error;
-            const unresolved = failure.refusal
-              ? new ScheduledAppReadError(safeIntegrationFailure(error))
-              : error;
+            const unresolved = new ScheduledAppReadError(safeIntegrationFailure(error));
             const paused = () => !failure.coded && adapters.integrations.connectionBackoff?.();
             if (
               paused() ||
@@ -3204,7 +3199,7 @@ async function initializeApplication(
                 verifyBeforeScheduledRetry,
               );
             } catch (retried) {
-              throw transientAppFailure(retried)?.refusal
+              throw transientAppFailure(retried)
                 ? new ScheduledAppReadError(safeIntegrationFailure(retried))
                 : retried;
             }
