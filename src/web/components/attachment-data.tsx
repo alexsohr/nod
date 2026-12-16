@@ -954,6 +954,7 @@ export default function AttachmentData({
   );
   const sheetEditable =
     !thumbnail &&
+    Boolean(onSaved) &&
     ownedArtifactUrl(item.url) &&
     isEditableSheet(kind, item.name, item.mimeType ?? '') &&
     (content?.kind === 'sheets'

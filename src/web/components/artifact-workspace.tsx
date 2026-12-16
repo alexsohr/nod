@@ -115,15 +115,17 @@ export function ArtifactWorkspace({
   const open = useCallback((id: string, from?: AttachmentTrigger, source?: 'drafts') => {
     trigger.current = from ?? null;
     let targetId = id;
-    const seen = new Set<string>([targetId]);
-    for (;;) {
-      const next = savedItemsRef.current.find(
-        (entry) =>
-          entry.source === source && entry.previousId === targetId && !seen.has(entry.item.id),
-      );
-      if (!next) break;
-      targetId = next.item.id;
-      seen.add(targetId);
+    if (source !== 'drafts') {
+      const seen = new Set<string>([targetId]);
+      for (;;) {
+        const next = savedItemsRef.current.find(
+          (entry) =>
+            entry.source === source && entry.previousId === targetId && !seen.has(entry.item.id),
+        );
+        if (!next) break;
+        targetId = next.item.id;
+        seen.add(targetId);
+      }
     }
     setState({ id: targetId, source });
   }, []);
@@ -187,7 +189,7 @@ export function ArtifactWorkspace({
             current={displayed}
             onSelect={(id) => setState({ id, source: state?.source })}
             onClose={close}
-            onSaved={handleSaved}
+            onSaved={state?.source === 'drafts' ? undefined : handleSaved}
           />
         )}
         {!current && aside}
