@@ -32,7 +32,13 @@ import {
   readDownload,
 } from '../src/providers/agent-browser/downloads.ts';
 import { fileBytes, fileMimeType } from '../src/shared/files.ts';
-import { applyCsvEdits, applyWorkbookEdits, cellKey } from '../src/web/lib/sheet-edit.ts';
+import {
+  applyCsvEdits,
+  applyWorkbookEdits,
+  cellKey,
+  hasUnsupportedXlsxParts,
+  isValidUtf8,
+} from '../src/web/lib/sheet-edit.ts';
 import { createComposioFiles } from '../src/providers/composio/downloads.ts';
 import {
   createContainerBrowserComputer,
@@ -1234,34 +1240,56 @@ test('spreadsheet edits preserve full CSV and XLSX workbooks, quoting, types and
 
   const { read, utils, write } = await import('@e965/xlsx');
   const workbook = utils.book_new();
-  utils.book_append_sheet(
-    workbook,
-    utils.aoa_to_sheet([
-      ['Name', 'Amount'],
-      ['Alpha', 10],
-      ['Beta', 20],
-    ]),
-    'Budget',
-  );
+  const budgetSheet = utils.aoa_to_sheet([
+    ['Name', 'Amount', 'Rate', 'Date'],
+    ['Alpha', 10, 0.12, 46023],
+    ['Beta', 20, 0.25, 46024],
+  ]);
+  budgetSheet.C2.z = '0%';
+  budgetSheet.D2.z = 'yyyy-mm-dd';
+  utils.book_append_sheet(workbook, budgetSheet, 'Budget');
   utils.book_append_sheet(workbook, utils.aoa_to_sheet([['Keep', 99]]), 'Notes');
   const original = write(workbook, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
+  assert.equal(await hasUnsupportedXlsxParts(original), false);
   const edited = await applyWorkbookEdits(
     original,
     new Map([
       [cellKey(0, 1, 1), '42.5'],
       [cellKey(0, 2, 0), 'Gamma'],
-      [cellKey(0, 3, 1), '=SUM(B2:B3)'],
+      [cellKey(0, 1, 2), '15%'],
+      [cellKey(0, 1, 3), '2026-03-15'],
+      [cellKey(0, 3, 1), '=== done'],
     ]),
     new Map([[0, 1]]),
   );
-  const reopened = read(edited, { type: 'array', cellFormula: true });
+  const reopened = read(edited, { type: 'array', cellFormula: true, cellNF: true });
   assert.deepEqual(reopened.SheetNames, ['Budget', 'Notes']);
   assert.equal(reopened.Sheets.Budget.B2.t, 'n');
   assert.equal(reopened.Sheets.Budget.B2.v, 42.5);
   assert.equal(reopened.Sheets.Budget.A3.v, 'Gamma');
-  assert.equal(reopened.Sheets.Budget.B4.f, 'SUM(B2:B3)');
+  assert.equal(reopened.Sheets.Budget.C2.t, 'n');
+  assert.equal(reopened.Sheets.Budget.C2.v, 0.15);
+  assert.equal(reopened.Sheets.Budget.C2.z, '0%');
+  assert.equal(reopened.Sheets.Budget.D2.t, 'n');
+  assert.equal(reopened.Sheets.Budget.D2.z, 'yyyy-mm-dd');
+  assert.equal(reopened.Sheets.Budget.B4.t, 's');
+  assert.equal(reopened.Sheets.Budget.B4.v, '=== done');
+  assert.equal(reopened.Sheets.Budget.B4.f, undefined);
   assert.equal(reopened.Sheets.Notes.A1.v, 'Keep');
   assert.equal(reopened.Sheets.Notes.B1.v, 99);
+
+  const { zipSync } = await import('fflate');
+  const chartZip = zipSync({
+    'xl/worksheets/sheet1.xml': new TextEncoder().encode('<worksheet/>'),
+    'xl/charts/chart1.xml': new TextEncoder().encode('<chartSpace/>'),
+  });
+  assert.equal(await hasUnsupportedXlsxParts(chartZip.buffer as ArrayBuffer), true);
+  const cfZip = zipSync({
+    'xl/worksheets/sheet1.xml': new TextEncoder().encode(
+      '<worksheet><conditionalFormatting sqref="A1"/></worksheet>',
+    ),
+  });
+  assert.equal(await hasUnsupportedXlsxParts(cfZip.buffer as ArrayBuffer), true);
 
   const offsetWb = utils.book_new();
   utils.book_append_sheet(
@@ -1278,6 +1306,26 @@ test('spreadsheet edits preserve full CSV and XLSX workbooks, quoting, types and
   assert.equal(offsetReopened.Sheets.Offset['!ref'], 'A1:C2');
   assert.equal(offsetReopened.Sheets.Offset.A1.v, 'TopLeft');
   assert.equal(offsetReopened.Sheets.Offset.B2.v, 'Name');
+
+  const crlfEdited = applyCsvEdits(
+    'a,b\r\n1,2\r\n',
+    'win.csv',
+    'text/csv',
+    new Map([[cellKey(0, 1, 0), '9']]),
+  );
+  assert.equal(new TextDecoder().decode(crlfEdited), 'a,b\r\n9,2\r\n');
+
+  const hugeCsv = 'a,b\n' + '1,2\n'.repeat(150_000);
+  const hugeEdited = applyCsvEdits(
+    hugeCsv,
+    'huge.csv',
+    'text/csv',
+    new Map([[cellKey(0, 1, 0), '99']]),
+  );
+  assert.equal(new TextDecoder().decode(hugeEdited).startsWith('a,b\n99,2\n'), true);
+
+  assert.equal(isValidUtf8(new TextEncoder().encode('café').buffer as ArrayBuffer), true);
+  assert.equal(isValidUtf8(new Uint8Array([0x63, 0x61, 0x66, 0xe9]).buffer), false);
 
   const bomRestored = applyCsvEdits(
     'a,b\n1,2',

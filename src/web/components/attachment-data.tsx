@@ -24,7 +24,10 @@ import {
   applyCsvEdits,
   applyWorkbookEdits,
   cellKey,
+  hasUnsupportedXlsxParts,
+  isDateNumberFormat,
   isEditableSheet,
+  isValidUtf8,
   saveEditedArtifact,
 } from '../lib/sheet-edit';
 import type { Artifact } from '../../shared/contracts';
@@ -52,7 +55,15 @@ type DataKind =
   | 'presentation'
   | 'archive'
   | 'n8n-workflow';
-type Sheet = { name: string; rows: string[][]; header: boolean; total: number; columns: number };
+type Sheet = {
+  name: string;
+  rows: string[][];
+  editRows?: (string | undefined)[][];
+  readOnlyCells?: ReadonlySet<string>;
+  header: boolean;
+  total: number;
+  columns: number;
+};
 
 const previewRows = 202;
 const previewColumns = 100;
@@ -75,17 +86,19 @@ import { PreviewLoading, PreviewUnavailable } from './attachment-status';
 export { PreviewLoading, PreviewUnavailable };
 
 function SpreadsheetLink({ href }: { href: string }) {
-  const host = new URL(href).hostname;
+  const url = new URL(href);
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+  const target = url.href;
   return (
-    <Tooltip content={href}>
+    <Tooltip content={target}>
       <a
         className="attachment-table-link"
-        href={href}
+        href={target}
         target="_blank"
         rel="noopener noreferrer"
-        aria-label={`Open ${host}`}
+        aria-label={`Open ${url.hostname}`}
       >
-        {host}
+        {url.hostname}
         <ExternalLink size={16} aria-hidden="true" />
       </a>
     </Tooltip>
@@ -113,26 +126,40 @@ function SpreadsheetCell({ value }: { value: string }) {
 
 function parseCsv(text: string, delimiter: string) {
   const rows: string[][] = [];
+  const readOnlyCells = new Set<string>();
   let row: string[] = [];
   let cell = '';
+  let cellTruncated = false;
   let quoted = false;
   let cellStarted = false;
   let total = 0;
+  let rowColumns = 0;
+  let columns = 0;
   for (let index = 0; index < text.length; index += 1) {
     const char = text[index];
     if (char === '"') {
       cellStarted = true;
       if (quoted && text[index + 1] === '"') {
         if (cell.length < previewCellLength) cell += '"';
+        else cellTruncated = true;
         index += 1;
       } else if (!cell || quoted) quoted = !quoted;
       else if (cell.length < previewCellLength) cell += char;
+      else cellTruncated = true;
     } else if (!quoted && (char === delimiter || char === '\n' || char === '\r')) {
-      if (row.length < previewColumns) row.push(cell);
+      if (row.length < previewColumns) {
+        if (cellTruncated && rows.length < previewRows)
+          readOnlyCells.add(`${rows.length}:${row.length}`);
+        row.push(cell);
+      }
+      rowColumns += 1;
       cell = '';
+      cellTruncated = false;
       cellStarted = false;
       if (char !== delimiter) {
         total += 1;
+        if (rowColumns > columns) columns = rowColumns;
+        rowColumns = 0;
         if (rows.length < previewRows) rows.push(row);
         row = [];
         if (char === '\r' && text[index + 1] === '\n') index += 1;
@@ -140,14 +167,21 @@ function parseCsv(text: string, delimiter: string) {
     } else {
       cellStarted = true;
       if (cell.length < previewCellLength) cell += char;
+      else cellTruncated = true;
     }
   }
   if (quoted) throw new Error('Invalid CSV');
   if (row.length || cellStarted) {
     total += 1;
-    if (rows.length < previewRows) rows.push([...row, cell].slice(0, previewColumns));
+    rowColumns += 1;
+    if (rowColumns > columns) columns = rowColumns;
+    if (rows.length < previewRows) {
+      if (cellTruncated && row.length < previewColumns)
+        readOnlyCells.add(`${rows.length}:${row.length}`);
+      rows.push([...row, cell].slice(0, previewColumns));
+    }
   }
-  return { rows, total };
+  return { rows, total, columns, readOnlyCells };
 }
 
 function columnName(index: number) {
@@ -164,11 +198,13 @@ function columnName(index: number) {
 function SheetView({
   sheets,
   onDetail,
+  active = true,
   editable = false,
   onSave,
 }: {
   sheets: Sheet[];
   onDetail(detail: string): void;
+  active?: boolean;
   editable?: boolean;
   onSave?(
     edits: ReadonlyMap<string, string>,
@@ -207,6 +243,14 @@ function SheetView({
     const key = cellKey(selected, rawRow, rawCol);
     return edits.has(key) ? edits.get(key)! : (sheet.rows[rawRow]?.[rawCol] ?? '');
   };
+  const originalEditValue = (rawRow: number, rawCol: number) =>
+    sheet.editRows?.[rawRow]?.[rawCol] ?? sheet.rows[rawRow]?.[rawCol] ?? '';
+  const editCellValue = (rawRow: number, rawCol: number) => {
+    const key = cellKey(selected, rawRow, rawCol);
+    return edits.has(key) ? edits.get(key)! : originalEditValue(rawRow, rawCol);
+  };
+  const isCellReadOnly = (rawRow: number, rawCol: number) =>
+    Boolean(sheet.readOnlyCells?.has(`${rawRow}:${rawCol}`));
   const headings = colIndices.map((rawCol) =>
     sheet.header ? cellValue(0, rawCol) || columnName(rawCol) : columnName(rawCol),
   );
@@ -229,18 +273,17 @@ function SheetView({
   const extraColTotal = [...addedCols.values()].reduce((sum, count) => sum + count, 0);
   const activeDirty =
     editing !== null &&
-    editing.value !== (sheet.rows[editing.row]?.[editing.col] ?? '') &&
+    editing.value !== originalEditValue(editing.row, editing.col) &&
     !edits.has(cellKey(selected, editing.row, editing.col));
   const dirtyCount = edits.size + extraRowTotal + extraColTotal + (activeDirty ? 1 : 0);
-  useEffect(
-    () =>
-      onDetail(
-        `${formatNumber(total)} ${total === 1 ? 'row' : 'rows'} · ${formatNumber(totalColumns)} ${totalColumns === 1 ? 'column' : 'columns'}`,
-      ),
-    [onDetail, total, totalColumns],
-  );
+  useEffect(() => {
+    if (!active) return;
+    onDetail(
+      `${formatNumber(total)} ${total === 1 ? 'row' : 'rows'} · ${formatNumber(totalColumns)} ${totalColumns === 1 ? 'column' : 'columns'}`,
+    );
+  }, [active, onDetail, total, totalColumns]);
   const commitEdit = (rawRow: number, col: number, value: string) => {
-    const original = sheet.rows[rawRow]?.[col] ?? '';
+    const original = originalEditValue(rawRow, col);
     const key = cellKey(selected, rawRow, col);
     setEdits((previous) => {
       const next = new Map(previous);
@@ -250,8 +293,8 @@ function SheetView({
     });
   };
   const startEdit = (rawRow: number, col: number) => {
-    if (!editable || saving) return;
-    setEditing({ row: rawRow, col, value: cellValue(rawRow, col) });
+    if (!editable || saving || isCellReadOnly(rawRow, col)) return;
+    setEditing({ row: rawRow, col, value: editCellValue(rawRow, col) });
   };
   const finishEdit = (
     current: { row: number; col: number; value: string },
@@ -265,15 +308,15 @@ function SheetView({
     if (move === 'down') {
       const position = sheet.header && current.row === 0 ? -1 : rowIndices.indexOf(current.row);
       const nextRow = rowIndices[position + 1];
-      if (nextRow !== undefined)
-        setEditing({ row: nextRow, col: current.col, value: cellValue(nextRow, current.col) });
+      if (nextRow !== undefined && !isCellReadOnly(nextRow, current.col))
+        setEditing({ row: nextRow, col: current.col, value: editCellValue(nextRow, current.col) });
       else setEditing(null);
       return;
     }
     const colPos = colIndices.indexOf(current.col);
     const nextCol = colIndices[colPos + (move === 'next' ? 1 : -1)];
-    if (nextCol !== undefined)
-      setEditing({ row: current.row, col: nextCol, value: cellValue(current.row, nextCol) });
+    if (nextCol !== undefined && !isCellReadOnly(current.row, nextCol))
+      setEditing({ row: current.row, col: nextCol, value: editCellValue(current.row, nextCol) });
     else setEditing(null);
   };
   const addRow = () => {
@@ -312,7 +355,7 @@ function SheetView({
     if (!onSave || saving || !dirtyCount) return;
     let finalEdits = edits;
     if (editing) {
-      const original = sheet.rows[editing.row]?.[editing.col] ?? '';
+      const original = originalEditValue(editing.row, editing.col);
       const key = cellKey(selected, editing.row, editing.col);
       finalEdits = new Map(edits);
       if (editing.value === original) finalEdits.delete(key);
@@ -324,6 +367,7 @@ function SheetView({
     setSaveError('');
     try {
       await onSave(finalEdits, addedRows, addedCols);
+      discard();
     } catch (cause) {
       setSaveError(errorMessage(cause));
     } finally {
@@ -446,7 +490,8 @@ function SheetView({
                 <th aria-label="Row number" />
                 {colIndices.map((rawCol, index) => {
                   const heading = headings[index];
-                  const active = sheet.header && editing?.row === 0 && editing.col === rawCol;
+                  const canEdit = editable && sheet.header && !isCellReadOnly(0, rawCol);
+                  const activeCell = canEdit && editing?.row === 0 && editing.col === rawCol;
                   const modified = sheet.header && edits.has(cellKey(selected, 0, rawCol));
                   return (
                     <th
@@ -455,18 +500,16 @@ function SheetView({
                       className={
                         [
                           numeric[index] ? 'is-number' : '',
-                          editable && sheet.header ? 'is-editable-cell' : '',
-                          active ? 'is-editing' : '',
+                          canEdit ? 'is-editable-cell' : '',
+                          activeCell ? 'is-editing' : '',
                           modified ? 'is-modified' : '',
                         ]
                           .filter(Boolean)
                           .join(' ') || undefined
                       }
-                      onClick={
-                        editable && sheet.header && !active ? () => startEdit(0, rawCol) : undefined
-                      }
+                      onClick={canEdit && !activeCell ? () => startEdit(0, rawCol) : undefined}
                     >
-                      {active ? renderInput(editing, numeric[index]) : heading}
+                      {activeCell ? renderInput(editing, numeric[index]) : heading}
                     </th>
                   );
                 })}
@@ -478,23 +521,25 @@ function SheetView({
                   <th scope="row">{rowIndex + 1}</th>
                   {colIndices.map((rawCol, column) => {
                     const value = cellValue(rawRow, rawCol);
-                    const active = editing?.row === rawRow && editing.col === rawCol;
+                    const canEdit = editable && !isCellReadOnly(rawRow, rawCol);
+                    const activeCell = editing?.row === rawRow && editing.col === rawCol;
                     const modified = edits.has(cellKey(selected, rawRow, rawCol));
+                    const serverValue = sheet.rows[rawRow]?.[rawCol] ?? '';
                     const cell = (
                       <td
                         key={rawCol}
                         className={
                           [
                             numeric[column] ? 'is-number' : '',
-                            editable ? 'is-editable-cell' : '',
-                            active ? 'is-editing' : '',
+                            canEdit ? 'is-editable-cell' : '',
+                            activeCell ? 'is-editing' : '',
                             modified ? 'is-modified' : '',
                           ]
                             .filter(Boolean)
                             .join(' ') || undefined
                         }
                         onClick={
-                          editable && !active
+                          canEdit && !activeCell
                             ? (event) => {
                                 if ((event.target as HTMLElement).closest('a')) return;
                                 startEdit(rawRow, rawCol);
@@ -502,14 +547,16 @@ function SheetView({
                             : undefined
                         }
                       >
-                        {active ? (
+                        {activeCell ? (
                           renderInput(editing, numeric[column])
+                        ) : modified ? (
+                          value
                         ) : (
-                          <SpreadsheetCell value={value} />
+                          <SpreadsheetCell value={serverValue} />
                         )}
                       </td>
                     );
-                    return !active && value.length > 40 ? (
+                    return !activeCell && value.length > 40 ? (
                       <Tooltip key={rawCol} content={value}>
                         {cell}
                       </Tooltip>
@@ -557,7 +604,13 @@ function SheetView({
 
 async function readWorkbook(buffer: ArrayBuffer): Promise<Sheet[]> {
   const { read, utils } = await import('@e965/xlsx');
-  const workbook = read(buffer, { type: 'array', cellText: true, sheetRows: previewRows });
+  const workbook = read(buffer, {
+    type: 'array',
+    cellText: true,
+    cellFormula: true,
+    cellNF: true,
+    sheetRows: previewRows,
+  });
   return workbook.SheetNames.map((name) => {
     const sheet = workbook.Sheets[name];
     const range = sheet['!ref'] ? utils.decode_range(sheet['!ref']) : null;
@@ -567,6 +620,10 @@ async function readWorkbook(buffer: ArrayBuffer): Promise<Sheet[]> {
       (!Number.isFinite(range.e.r) || !Number.isFinite(range.e.c) || range.e.r < 0 || range.e.c < 0)
     )
       throw new Error('Invalid spreadsheet range');
+    const readOnlyCells = new Set<string>();
+    const editRows: (string | undefined)[][] = [];
+    const maxRow = range ? Math.min(range.e.r, previewRows - 1) : -1;
+    const maxCol = range ? Math.min(range.e.c, previewColumns - 1) : -1;
     const rows = range
       ? (
           utils.sheet_to_json(sheet, {
@@ -576,19 +633,30 @@ async function readWorkbook(buffer: ArrayBuffer): Promise<Sheet[]> {
             blankrows: true,
             range: {
               s: { r: 0, c: 0 },
-              e: {
-                r: Math.min(range.e.r, previewRows - 1),
-                c: Math.min(range.e.c, previewColumns - 1),
-              },
+              e: { r: maxRow, c: maxCol },
             },
           }) as unknown[][]
         )
           .slice(0, previewRows)
-          .map((row) =>
-            row
-              .slice(0, previewColumns)
-              .map((cell) => String(cell ?? '').slice(0, previewCellLength)),
-          )
+          .map((row, r) => {
+            const editRow: (string | undefined)[] = [];
+            editRows.push(editRow);
+            return row.slice(0, previewColumns).map((cell, c) => {
+              const rawCell = sheet[utils.encode_cell({ r, c })] as
+                { t?: string; v?: unknown; w?: string; f?: string; z?: unknown } | undefined;
+              const formatted = String(cell ?? '');
+              if (formatted.length > previewCellLength || rawCell?.f) {
+                readOnlyCells.add(`${r}:${c}`);
+              } else if (rawCell?.t === 'n' && rawCell.v !== undefined) {
+                if (!isDateNumberFormat(rawCell.z)) editRow[c] = String(rawCell.v);
+              } else if (rawCell?.t === 'b' && rawCell.v !== undefined) {
+                editRow[c] = rawCell.v ? 'TRUE' : 'FALSE';
+              } else if (typeof rawCell?.v === 'string' && rawCell.v.length > previewCellLength) {
+                readOnlyCells.add(`${r}:${c}`);
+              }
+              return formatted.slice(0, previewCellLength);
+            });
+          })
       : [];
     const [first = [], ...rest] = rows;
     const header =
@@ -601,6 +669,8 @@ async function readWorkbook(buffer: ArrayBuffer): Promise<Sheet[]> {
       total: whole ? whole.e.r + 1 : 0,
       columns: whole ? whole.e.c + 1 : 0,
       rows,
+      editRows,
+      readOnlyCells,
     };
   });
 }
@@ -773,8 +843,8 @@ export default function AttachmentData({
 }) {
   const [buffer, setBuffer] = useState<ArrayBuffer | null>(null);
   const [content, setContent] = useState<
-    | { kind: 'text'; text: string }
-    | { kind: 'sheets'; sheets: Sheet[] }
+    | { kind: 'text'; text: string; utf8: boolean }
+    | { kind: 'sheets'; sheets: Sheet[]; editable: boolean }
     | { kind: 'archive'; entries: Entry[] }
     | null
   >(null);
@@ -807,12 +877,20 @@ export default function AttachmentData({
           throw new Error('File too large');
         const next =
           kind === 'spreadsheet'
-            ? { kind: 'sheets' as const, sheets: await readWorkbook(data) }
+            ? {
+                kind: 'sheets' as const,
+                sheets: await readWorkbook(data),
+                editable: !(await hasUnsupportedXlsxParts(data)),
+              }
             : kind === 'archive'
               ? { kind: 'archive' as const, entries: await readArchive(data) }
               : kind === 'document' || kind === 'presentation'
                 ? null
-                : { kind: 'text' as const, text: new TextDecoder().decode(data) };
+                : {
+                    kind: 'text' as const,
+                    text: new TextDecoder().decode(data),
+                    utf8: isValidUtf8(data),
+                  };
         if (controller.signal.aborted) return;
         setBuffer(data);
         setContent(next);
@@ -826,14 +904,18 @@ export default function AttachmentData({
   const csv = useMemo(() => {
     if (kind !== 'csv' || text === null) return null;
     try {
-      const { rows, total } = parseCsv(text, csvDelimiter(text, item.name, item.mimeType ?? ''));
+      const { rows, total, columns, readOnlyCells } = parseCsv(
+        text,
+        csvDelimiter(text, item.name, item.mimeType ?? ''),
+      );
       return [
         {
           name: item.name,
           rows,
+          readOnlyCells,
           header: true,
           total,
-          columns: Math.max(0, ...rows.map((row) => row.length)),
+          columns,
         },
       ];
     } catch {
@@ -867,7 +949,12 @@ export default function AttachmentData({
   const sheetEditable =
     !thumbnail &&
     ownedArtifactUrl(item.url) &&
-    isEditableSheet(kind, item.name, item.mimeType ?? '');
+    isEditableSheet(kind, item.name, item.mimeType ?? '') &&
+    (content?.kind === 'sheets'
+      ? content.editable
+      : content?.kind === 'text'
+        ? content.utf8
+        : false);
   const handleSheetSave = useCallback(
     async (
       edits: ReadonlyMap<string, string>,
@@ -957,6 +1044,21 @@ export default function AttachmentData({
         />
       </Suspense>
     );
+  if (csv && (mode === 'preview' || mode === 'code'))
+    return (
+      <>
+        {mode === 'code' && <CodeView text={source} language={null} wrap={false} />}
+        <div hidden={mode === 'code'} style={mode === 'code' ? undefined : { display: 'contents' }}>
+          <SheetView
+            sheets={csv}
+            active={mode === 'preview'}
+            onDetail={onDetail}
+            editable={sheetEditable}
+            onSave={sheetEditable ? handleSheetSave : undefined}
+          />
+        </div>
+      </>
+    );
   if (mode === 'code' || kind === 'text')
     return (
       <CodeView
@@ -973,15 +1075,6 @@ export default function AttachmentData({
         title={item.name}
         scripts={!thumbnail}
         onLeave={() => setLeft(true)}
-      />
-    );
-  if (csv)
-    return (
-      <SheetView
-        sheets={csv}
-        onDetail={onDetail}
-        editable={sheetEditable}
-        onSave={sheetEditable ? handleSheetSave : undefined}
       />
     );
   return <PreviewUnavailable item={item} />;

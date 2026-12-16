@@ -42,33 +42,50 @@ export function ArtifactWorkspace({
 }) {
   const [state, setState] = useState<{ id: string; source?: 'drafts' } | null>(null);
   const [drafts, setDrafts] = useState<ImagePreview[]>([]);
-  const [savedItems, setSavedItems] = useState<ImagePreview[]>([]);
+  const [savedItems, setSavedItems] = useState<
+    { previousId: string; source?: 'drafts'; item: ImagePreview }[]
+  >([]);
   const trigger = useRef<AttachmentTrigger | null>(null);
   const baseItems = state?.source === 'drafts' ? drafts : files;
   const items = useMemo(() => {
-    if (!savedItems.length || state?.source === 'drafts') return baseItems;
+    if (!savedItems.length) return baseItems;
     const known = new Set(baseItems.map((item) => item.id));
-    return [...savedItems.filter((item) => !known.has(item.id)), ...baseItems];
+    const relevant: ImagePreview[] = [];
+    let progress = true;
+    while (progress) {
+      progress = false;
+      for (const entry of savedItems) {
+        if (entry.source !== state?.source) continue;
+        if (known.has(entry.item.id) || !known.has(entry.previousId)) continue;
+        known.add(entry.item.id);
+        relevant.push(entry.item);
+        progress = true;
+      }
+    }
+    return relevant.length ? [...relevant, ...baseItems] : baseItems;
   }, [baseItems, savedItems, state?.source]);
   const handleSaved = useCallback(
     (previousId: string, artifact: Artifact) => {
       onArtifactSaved?.(previousId, artifact);
+      const saved: ImagePreview = {
+        id: artifact.id,
+        url: artifact.url,
+        name: artifact.name,
+        size: artifact.size,
+        mimeType: artifact.mimeType,
+        version: artifact.version,
+      };
       setSavedItems((previous) => [
-        {
-          id: artifact.id,
-          url: artifact.url,
-          name: artifact.name,
-          size: artifact.size,
-          mimeType: artifact.mimeType,
-          version: artifact.version,
-        },
-        ...previous.filter((item) => item.id !== artifact.id),
+        { previousId, source: state?.source, item: saved },
+        ...previous.filter((entry) => entry.item.id !== artifact.id),
       ]);
       setState((currentState) =>
-        currentState ? { id: artifact.id, source: currentState.source } : currentState,
+        currentState && currentState.id === previousId
+          ? { id: artifact.id, source: currentState.source }
+          : currentState,
       );
     },
-    [onArtifactSaved],
+    [onArtifactSaved, state?.source],
   );
   const retained = useRef<ImagePreview | null>(null);
   const current = state ? items.find((item) => item.id === state.id) : undefined;
@@ -95,10 +112,12 @@ export function ArtifactWorkspace({
     current ?? (retained.current && items.find((item) => item.id === retained.current!.id));
   const open = useCallback((id: string, from?: AttachmentTrigger, source?: 'drafts') => {
     trigger.current = from ?? null;
+    setSavedItems([]);
     setState({ id, source });
   }, []);
   const close = useCallback(() => {
     setState(null);
+    setSavedItems([]);
     setFailure('');
     restoreAttachmentFocus(trigger.current);
   }, []);
