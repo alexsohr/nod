@@ -7,6 +7,7 @@ import { loadAttachmentStyles } from './attachment-files';
 import { PreviewLoading, PreviewUnavailable } from './attachment-status';
 import { ArtifactDrawerContext } from './artifact-context';
 import { Button } from './ui';
+import type { Artifact } from '../../shared/contracts';
 import type { AttachmentTrigger, ImagePreview } from './attachment-images';
 
 function restoreAttachmentFocus(trigger: AttachmentTrigger | null) {
@@ -31,16 +32,44 @@ export function ArtifactWorkspace({
   className,
   children,
   aside,
+  onArtifactSaved,
 }: {
   files: ImagePreview[];
   className: string;
   children: ReactNode;
   aside?: ReactNode;
+  onArtifactSaved?(previousId: string, artifact: Artifact): void;
 }) {
   const [state, setState] = useState<{ id: string; source?: 'drafts' } | null>(null);
   const [drafts, setDrafts] = useState<ImagePreview[]>([]);
+  const [savedItems, setSavedItems] = useState<ImagePreview[]>([]);
   const trigger = useRef<AttachmentTrigger | null>(null);
-  const items = state?.source === 'drafts' ? drafts : files;
+  const baseItems = state?.source === 'drafts' ? drafts : files;
+  const items = useMemo(() => {
+    if (!savedItems.length || state?.source === 'drafts') return baseItems;
+    const known = new Set(baseItems.map((item) => item.id));
+    return [...savedItems.filter((item) => !known.has(item.id)), ...baseItems];
+  }, [baseItems, savedItems, state?.source]);
+  const handleSaved = useCallback(
+    (previousId: string, artifact: Artifact) => {
+      onArtifactSaved?.(previousId, artifact);
+      setSavedItems((previous) => [
+        {
+          id: artifact.id,
+          url: artifact.url,
+          name: artifact.name,
+          size: artifact.size,
+          mimeType: artifact.mimeType,
+          version: artifact.version,
+        },
+        ...previous.filter((item) => item.id !== artifact.id),
+      ]);
+      setState((currentState) =>
+        currentState ? { id: artifact.id, source: currentState.source } : currentState,
+      );
+    },
+    [onArtifactSaved],
+  );
   const retained = useRef<ImagePreview | null>(null);
   const current = state ? items.find((item) => item.id === state.id) : undefined;
   const [Drawer, setDrawer] = useState<typeof import('./artifact-drawer').default>();
@@ -128,6 +157,7 @@ export function ArtifactWorkspace({
             current={displayed}
             onSelect={(id) => setState({ id, source: state?.source })}
             onClose={close}
+            onSaved={handleSaved}
           />
         )}
         {!current && aside}

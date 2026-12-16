@@ -31,7 +31,8 @@ import {
   downloadFile,
   readDownload,
 } from '../src/providers/agent-browser/downloads.ts';
-import { fileBytes } from '../src/shared/files.ts';
+import { fileBytes, fileMimeType } from '../src/shared/files.ts';
+import { applyCsvEdits, applyWorkbookEdits, cellKey } from '../src/web/lib/sheet-edit.ts';
 import { createComposioFiles } from '../src/providers/composio/downloads.ts';
 import {
   createContainerBrowserComputer,
@@ -1203,4 +1204,89 @@ test('Composio file links that are private, insecure, rebinding or oversized are
         request: async () => ({ status: 200, headers: {}, body: new Uint8Array(size) }),
       }),
     );
+});
+
+test('spreadsheet edits preserve full CSV and XLSX workbooks, quoting, types and markdown MIME', async () => {
+  assert.equal(fileMimeType('notes.markdown'), 'text/markdown');
+  const csvSource =
+    '\uFEFFitem;qty;note\n' +
+    Array.from({ length: 210 }, (_, index) => `row-${index};${index};ok`).join('\n');
+  const csvBytes = applyCsvEdits(
+    csvSource,
+    'budget.csv',
+    'text/csv',
+    new Map([
+      [cellKey(0, 1, 2), 'updated; "quoted"'],
+      [cellKey(0, 211, 0), 'appended'],
+      [cellKey(0, 0, 3), 'extra'],
+    ]),
+    1,
+    1,
+  );
+  const csvOut = new TextDecoder('utf-8', { ignoreBOM: true }).decode(csvBytes);
+  assert.equal(csvOut.startsWith('\uFEFF'), true);
+  const lines = csvOut.slice(1).split('\n');
+  assert.equal(lines.length, 212);
+  assert.equal(lines[0], 'item;qty;note;extra');
+  assert.equal(lines[1], 'row-0;0;"updated; ""quoted""";');
+  assert.equal(lines[205], 'row-204;204;ok;');
+  assert.equal(lines[211], 'appended;;;');
+
+  const { read, utils, write } = await import('@e965/xlsx');
+  const workbook = utils.book_new();
+  utils.book_append_sheet(
+    workbook,
+    utils.aoa_to_sheet([
+      ['Name', 'Amount'],
+      ['Alpha', 10],
+      ['Beta', 20],
+    ]),
+    'Budget',
+  );
+  utils.book_append_sheet(workbook, utils.aoa_to_sheet([['Keep', 99]]), 'Notes');
+  const original = write(workbook, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
+  const edited = await applyWorkbookEdits(
+    original,
+    new Map([
+      [cellKey(0, 1, 1), '42.5'],
+      [cellKey(0, 2, 0), 'Gamma'],
+      [cellKey(0, 3, 1), '=SUM(B2:B3)'],
+    ]),
+    new Map([[0, 1]]),
+  );
+  const reopened = read(edited, { type: 'array', cellFormula: true });
+  assert.deepEqual(reopened.SheetNames, ['Budget', 'Notes']);
+  assert.equal(reopened.Sheets.Budget.B2.t, 'n');
+  assert.equal(reopened.Sheets.Budget.B2.v, 42.5);
+  assert.equal(reopened.Sheets.Budget.A3.v, 'Gamma');
+  assert.equal(reopened.Sheets.Budget.B4.f, 'SUM(B2:B3)');
+  assert.equal(reopened.Sheets.Notes.A1.v, 'Keep');
+  assert.equal(reopened.Sheets.Notes.B1.v, 99);
+
+  const offsetWb = utils.book_new();
+  utils.book_append_sheet(
+    offsetWb,
+    { B2: { t: 's', v: 'Name' }, C2: { t: 'n', v: 10 }, '!ref': 'B2:C2' },
+    'Offset',
+  );
+  const offsetBuf = write(offsetWb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
+  const offsetEdited = await applyWorkbookEdits(
+    offsetBuf,
+    new Map([[cellKey(0, 0, 0), 'TopLeft']]),
+  );
+  const offsetReopened = read(offsetEdited, { type: 'array' });
+  assert.equal(offsetReopened.Sheets.Offset['!ref'], 'A1:C2');
+  assert.equal(offsetReopened.Sheets.Offset.A1.v, 'TopLeft');
+  assert.equal(offsetReopened.Sheets.Offset.B2.v, 'Name');
+
+  const bomRestored = applyCsvEdits(
+    'a,b\n1,2',
+    'bom.csv',
+    'text/csv',
+    new Map([[cellKey(0, 1, 0), '9']]),
+    0,
+    0,
+    true,
+  );
+  assert.deepEqual([...bomRestored.slice(0, 3)], [0xef, 0xbb, 0xbf]);
 });

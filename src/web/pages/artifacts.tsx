@@ -279,8 +279,35 @@ export function Artifacts({
       setLoadingOlder(false);
     }
   };
+  const handleArtifactSaved = (_previousId: string, artifact: Artifact) => {
+    setOpened((currentOpened) => {
+      if (!currentOpened || !artifact.version) return currentOpened;
+      const nextVersion: ArtifactVersion = {
+        version: artifact.version.version,
+        createdAt: new Date().toISOString(),
+        artifact,
+      };
+      return {
+        entry: {
+          ...currentOpened.entry,
+          version: nextVersion.version,
+          createdAt: nextVersion.createdAt,
+          artifact,
+        },
+        versions: [
+          nextVersion,
+          ...currentOpened.versions.filter((item) => item.artifact.id !== artifact.id),
+        ],
+      };
+    });
+    void refresh();
+  };
   const workspace = (
-    <ArtifactWorkspace files={files} className="artifacts-workspace">
+    <ArtifactWorkspace
+      files={files}
+      className="artifacts-workspace"
+      onArtifactSaved={handleArtifactSaved}
+    >
       <div className="artifacts-scroll">
         <div className="content-page secondary-page artifacts-page">
           <div className="artifacts-toolbar">

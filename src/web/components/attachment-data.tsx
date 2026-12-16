@@ -13,14 +13,24 @@ import {
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { remarkLinkDestinations } from '../lib/markdown';
-import { ExternalLink, FileText, Folder } from './icons';
+import { ExternalLink, FileText, Folder, Plus } from './icons';
 import { safeMessageLink } from '../lib/message-links';
 import { formatNumber } from '../lib/date-format';
 import { fileSize, textPreviewBytes } from '../lib/attachment-kind';
 import { csvDelimiter, expandedBytes, expandedSize } from '../lib/convert';
 import { ownedArtifactUrl } from '../lib/attachment-url';
+import { errorMessage } from '../lib/api';
+import {
+  applyCsvEdits,
+  applyWorkbookEdits,
+  cellKey,
+  isEditableSheet,
+  saveEditedArtifact,
+} from '../lib/sheet-edit';
+import type { Artifact } from '../../shared/contracts';
 import type { ImagePreview } from './attachment-images';
 import { FileGlyph } from './attachment-glyph';
+import { Button } from './ui';
 import { CodeView, codeLanguage, formatJson } from './attachment-code';
 import {
   documentFrame,
@@ -151,33 +161,275 @@ function columnName(index: number) {
   return label;
 }
 
-function SheetView({ sheets, onDetail }: { sheets: Sheet[]; onDetail(detail: string): void }) {
+function SheetView({
+  sheets,
+  onDetail,
+  editable = false,
+  onSave,
+}: {
+  sheets: Sheet[];
+  onDetail(detail: string): void;
+  editable?: boolean;
+  onSave?(
+    edits: ReadonlyMap<string, string>,
+    addedRows: ReadonlyMap<number, number>,
+    addedCols: ReadonlyMap<number, number>,
+  ): Promise<void>;
+}) {
   const tabsId = useId();
   const [selected, setSelected] = useState(0);
+  const [edits, setEdits] = useState<Map<string, string>>(() => new Map());
+  const [addedRows, setAddedRows] = useState<Map<number, number>>(() => new Map());
+  const [addedCols, setAddedCols] = useState<Map<number, number>>(() => new Map());
+  const [editing, setEditing] = useState<{ row: number; col: number; value: string } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
+  useEffect(() => {
+    setSelected((current) => (current < sheets.length ? current : 0));
+    setEdits(new Map());
+    setAddedRows(new Map());
+    setAddedCols(new Map());
+    setEditing(null);
+    setSaveError('');
+  }, [sheets]);
   const multiple = sheets.length > 1;
-  const sheet = sheets[selected];
-  const width = Math.max(0, ...sheet.rows.map((row) => row.length));
-  const headings = Array.from({ length: width }, (_, index) =>
-    sheet.header ? sheet.rows[0]?.[index] || columnName(index) : columnName(index),
+  const sheet = sheets[selected] ?? sheets[0];
+  const extraRows = addedRows.get(selected) ?? 0;
+  const extraCols = addedCols.get(selected) ?? 0;
+  const baseWidth = Math.max(0, ...sheet.rows.map((row) => row.length));
+  const appendedColStart = Math.max(sheet.columns, baseWidth);
+  const colIndices = [
+    ...Array.from({ length: baseWidth }, (_, index) => index),
+    ...Array.from({ length: extraCols }, (_, index) => appendedColStart + index),
+  ];
+  const width = colIndices.length;
+  const cellValue = (rawRow: number, rawCol: number) => {
+    const key = cellKey(selected, rawRow, rawCol);
+    return edits.has(key) ? edits.get(key)! : (sheet.rows[rawRow]?.[rawCol] ?? '');
+  };
+  const headings = colIndices.map((rawCol) =>
+    sheet.header ? cellValue(0, rawCol) || columnName(rawCol) : columnName(rawCol),
   );
-  const rows = (sheet.header ? sheet.rows.slice(1) : sheet.rows).slice(0, 200);
-  const total = Math.max(0, sheet.header ? sheet.total - 1 : sheet.total);
-  const numeric = headings.map((_, column) => {
-    const values = rows.map((row) => row[column]?.trim() ?? '').filter(Boolean);
+  const baseRows = (sheet.header ? sheet.rows.slice(1) : sheet.rows).slice(0, 200);
+  const appendedStart = Math.max(sheet.total, sheet.rows.length);
+  const rowIndices = [
+    ...baseRows.map((_, index) => (sheet.header ? index + 1 : index)),
+    ...Array.from({ length: extraRows }, (_, index) => appendedStart + index),
+  ];
+  const total = Math.max(0, (sheet.header ? sheet.total - 1 : sheet.total) + extraRows);
+  const totalColumns = Math.max(sheet.columns + extraCols, width);
+  const numeric = colIndices.map((rawCol) => {
+    const values = rowIndices.map((rawRow) => cellValue(rawRow, rawCol).trim()).filter(Boolean);
     return (
       values.length > 0 &&
       values.filter((value) => numberLike.test(value)).length >= values.length * 0.8
     );
   });
+  const extraRowTotal = [...addedRows.values()].reduce((sum, count) => sum + count, 0);
+  const extraColTotal = [...addedCols.values()].reduce((sum, count) => sum + count, 0);
+  const activeDirty =
+    editing !== null &&
+    editing.value !== (sheet.rows[editing.row]?.[editing.col] ?? '') &&
+    !edits.has(cellKey(selected, editing.row, editing.col));
+  const dirtyCount = edits.size + extraRowTotal + extraColTotal + (activeDirty ? 1 : 0);
   useEffect(
     () =>
       onDetail(
-        `${formatNumber(total)} ${total === 1 ? 'row' : 'rows'} · ${formatNumber(sheet.columns)} ${sheet.columns === 1 ? 'column' : 'columns'}`,
+        `${formatNumber(total)} ${total === 1 ? 'row' : 'rows'} · ${formatNumber(totalColumns)} ${totalColumns === 1 ? 'column' : 'columns'}`,
       ),
-    [onDetail, total, sheet.columns],
+    [onDetail, total, totalColumns],
   );
+  const commitEdit = (rawRow: number, col: number, value: string) => {
+    const original = sheet.rows[rawRow]?.[col] ?? '';
+    const key = cellKey(selected, rawRow, col);
+    setEdits((previous) => {
+      const next = new Map(previous);
+      if (value === original) next.delete(key);
+      else next.set(key, value);
+      return next;
+    });
+  };
+  const startEdit = (rawRow: number, col: number) => {
+    if (!editable || saving) return;
+    setEditing({ row: rawRow, col, value: cellValue(rawRow, col) });
+  };
+  const finishEdit = (
+    current: { row: number; col: number; value: string },
+    move?: 'down' | 'next' | 'prev',
+  ) => {
+    commitEdit(current.row, current.col, current.value);
+    if (!move) {
+      setEditing(null);
+      return;
+    }
+    if (move === 'down') {
+      const position = sheet.header && current.row === 0 ? -1 : rowIndices.indexOf(current.row);
+      const nextRow = rowIndices[position + 1];
+      if (nextRow !== undefined)
+        setEditing({ row: nextRow, col: current.col, value: cellValue(nextRow, current.col) });
+      else setEditing(null);
+      return;
+    }
+    const colPos = colIndices.indexOf(current.col);
+    const nextCol = colIndices[colPos + (move === 'next' ? 1 : -1)];
+    if (nextCol !== undefined)
+      setEditing({ row: current.row, col: nextCol, value: cellValue(current.row, nextCol) });
+    else setEditing(null);
+  };
+  const addRow = () => {
+    const nextRawRow = appendedStart + extraRows;
+    setAddedRows((previous) => {
+      const next = new Map(previous);
+      next.set(selected, (next.get(selected) ?? 0) + 1);
+      return next;
+    });
+    if (width === 0) {
+      setAddedCols((previous) => {
+        const next = new Map(previous);
+        next.set(selected, (next.get(selected) ?? 0) + 1);
+        return next;
+      });
+    }
+    setEditing({ row: nextRawRow, col: colIndices[0] ?? 0, value: '' });
+  };
+  const addColumn = () => {
+    const nextCol = appendedColStart + extraCols;
+    setAddedCols((previous) => {
+      const next = new Map(previous);
+      next.set(selected, (next.get(selected) ?? 0) + 1);
+      return next;
+    });
+    if (sheet.header) setEditing({ row: 0, col: nextCol, value: '' });
+  };
+  const discard = () => {
+    setEdits(new Map());
+    setAddedRows(new Map());
+    setAddedCols(new Map());
+    setEditing(null);
+    setSaveError('');
+  };
+  const save = async () => {
+    if (!onSave || saving || !dirtyCount) return;
+    let finalEdits = edits;
+    if (editing) {
+      const original = sheet.rows[editing.row]?.[editing.col] ?? '';
+      const key = cellKey(selected, editing.row, editing.col);
+      finalEdits = new Map(edits);
+      if (editing.value === original) finalEdits.delete(key);
+      else finalEdits.set(key, editing.value);
+      setEdits(finalEdits);
+      setEditing(null);
+    }
+    setSaving(true);
+    setSaveError('');
+    try {
+      await onSave(finalEdits, addedRows, addedCols);
+    } catch (cause) {
+      setSaveError(errorMessage(cause));
+    } finally {
+      setSaving(false);
+    }
+  };
+  const renderInput = (current: { row: number; col: number; value: string }, isNumber: boolean) => {
+    const multiline = current.value.includes('\n') || current.value.includes('\r');
+    const shared = {
+      className: `artifact-sheet-input${isNumber ? ' is-number' : ''}${multiline ? ' is-multiline' : ''}`,
+      value: current.value,
+      autoFocus: true,
+      'aria-label': `Row ${current.row + 1}, Column ${columnName(current.col)}`,
+      onBlur: () => finishEdit(current),
+    };
+    if (multiline) {
+      return (
+        <textarea
+          {...shared}
+          rows={Math.min(6, current.value.split('\n').length)}
+          onChange={(event) =>
+            setEditing((previous) => (previous ? { ...previous, value: event.target.value } : null))
+          }
+          onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing) return;
+            if (event.key === 'Escape') {
+              event.preventDefault();
+              event.stopPropagation();
+              setEditing(null);
+            } else if (event.key === 'Enter' && !event.shiftKey) {
+              event.preventDefault();
+              finishEdit(current, 'down');
+            } else if (event.key === 'Tab') {
+              event.preventDefault();
+              finishEdit(current, event.shiftKey ? 'prev' : 'next');
+            }
+          }}
+        />
+      );
+    }
+    return (
+      <input
+        {...shared}
+        type="text"
+        onChange={(event) =>
+          setEditing((previous) => (previous ? { ...previous, value: event.target.value } : null))
+        }
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing) return;
+          if (event.key === 'Escape') {
+            event.preventDefault();
+            event.stopPropagation();
+            setEditing(null);
+          } else if (event.key === 'Enter') {
+            event.preventDefault();
+            finishEdit(current, 'down');
+          } else if (event.key === 'Tab') {
+            event.preventDefault();
+            finishEdit(current, event.shiftKey ? 'prev' : 'next');
+          }
+        }}
+      />
+    );
+  };
   return (
-    <div className="artifact-sheet">
+    <div className={`artifact-sheet${editable ? ' is-editable' : ''}`}>
+      {editable && (
+        <div className="artifact-sheet-toolbar">
+          <div className="artifact-sheet-toolbar-group">
+            <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={addRow}>
+              <Plus size={14} />
+              Row
+            </Button>
+            <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={addColumn}>
+              <Plus size={14} />
+              Column
+            </Button>
+            {dirtyCount > 0 && (
+              <span className="artifact-sheet-dirty" role="status">
+                {dirtyCount} {dirtyCount === 1 ? 'change' : 'changes'}
+              </span>
+            )}
+          </div>
+          {dirtyCount > 0 && (
+            <div className="artifact-sheet-toolbar-group">
+              <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={discard}>
+                Discard
+              </Button>
+              <Button
+                type="button"
+                variant="default"
+                size="sm"
+                disabled={saving}
+                onClick={() => void save()}
+              >
+                {saving ? 'Saving…' : 'Save version'}
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
+      {saveError && (
+        <p className="artifact-sheet-error" role="status">
+          {saveError}
+        </p>
+      )}
       {width ? (
         <div
           className="artifact-sheet-scroll"
@@ -192,25 +444,73 @@ function SheetView({ sheets, onDetail }: { sheets: Sheet[]; onDetail(detail: str
             <thead>
               <tr>
                 <th aria-label="Row number" />
-                {headings.map((heading, index) => (
-                  <th key={index} scope="col" className={numeric[index] ? 'is-number' : undefined}>
-                    {heading}
-                  </th>
-                ))}
+                {colIndices.map((rawCol, index) => {
+                  const heading = headings[index];
+                  const active = sheet.header && editing?.row === 0 && editing.col === rawCol;
+                  const modified = sheet.header && edits.has(cellKey(selected, 0, rawCol));
+                  return (
+                    <th
+                      key={rawCol}
+                      scope="col"
+                      className={
+                        [
+                          numeric[index] ? 'is-number' : '',
+                          editable && sheet.header ? 'is-editable-cell' : '',
+                          active ? 'is-editing' : '',
+                          modified ? 'is-modified' : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' ') || undefined
+                      }
+                      onClick={
+                        editable && sheet.header && !active ? () => startEdit(0, rawCol) : undefined
+                      }
+                    >
+                      {active ? renderInput(editing, numeric[index]) : heading}
+                    </th>
+                  );
+                })}
               </tr>
             </thead>
             <tbody>
-              {rows.map((row, rowIndex) => (
-                <tr key={rowIndex}>
+              {rowIndices.map((rawRow, rowIndex) => (
+                <tr key={rawRow}>
                   <th scope="row">{rowIndex + 1}</th>
-                  {headings.map((_, column) => {
+                  {colIndices.map((rawCol, column) => {
+                    const value = cellValue(rawRow, rawCol);
+                    const active = editing?.row === rawRow && editing.col === rawCol;
+                    const modified = edits.has(cellKey(selected, rawRow, rawCol));
                     const cell = (
-                      <td key={column} className={numeric[column] ? 'is-number' : undefined}>
-                        <SpreadsheetCell value={row[column] ?? ''} />
+                      <td
+                        key={rawCol}
+                        className={
+                          [
+                            numeric[column] ? 'is-number' : '',
+                            editable ? 'is-editable-cell' : '',
+                            active ? 'is-editing' : '',
+                            modified ? 'is-modified' : '',
+                          ]
+                            .filter(Boolean)
+                            .join(' ') || undefined
+                        }
+                        onClick={
+                          editable && !active
+                            ? (event) => {
+                                if ((event.target as HTMLElement).closest('a')) return;
+                                startEdit(rawRow, rawCol);
+                              }
+                            : undefined
+                        }
+                      >
+                        {active ? (
+                          renderInput(editing, numeric[column])
+                        ) : (
+                          <SpreadsheetCell value={value} />
+                        )}
                       </td>
                     );
-                    return (row[column]?.length ?? 0) > 40 ? (
-                      <Tooltip key={column} content={row[column]}>
+                    return !active && value.length > 40 ? (
+                      <Tooltip key={rawCol} content={value}>
                         {cell}
                       </Tooltip>
                     ) : (
@@ -221,8 +521,8 @@ function SheetView({ sheets, onDetail }: { sheets: Sheet[]; onDetail(detail: str
               ))}
             </tbody>
           </table>
-          {total > rows.length && (
-            <p className="artifact-sheet-limit">Showing the first {rows.length} rows.</p>
+          {total > rowIndices.length && (
+            <p className="artifact-sheet-limit">Showing the first {rowIndices.length} rows.</p>
           )}
         </div>
       ) : (
@@ -245,7 +545,10 @@ function SheetView({ sheets, onDetail }: { sheets: Sheet[]; onDetail(detail: str
           label="Sheets"
           value={String(selected)}
           items={sheets.map((item, index) => ({ value: String(index), label: item.name }))}
-          onValueChange={(value) => setSelected(Number(value))}
+          onValueChange={(value) => {
+            setEditing(null);
+            setSelected(Number(value));
+          }}
         />
       )}
     </div>
@@ -458,6 +761,7 @@ export default function AttachmentData({
   stage,
   thumbnail = false,
   onDetail,
+  onSaved,
 }: {
   item: ImagePreview;
   kind: DataKind;
@@ -465,6 +769,7 @@ export default function AttachmentData({
   stage: string;
   thumbnail?: boolean;
   onDetail(detail: string): void;
+  onSaved?(artifact: Artifact): void;
 }) {
   const [buffer, setBuffer] = useState<ArrayBuffer | null>(null);
   const [content, setContent] = useState<
@@ -559,6 +864,40 @@ export default function AttachmentData({
     () => (kind === 'html' && text !== null ? sandboxedDocument(text, escapeForwarder) : null),
     [kind, text],
   );
+  const sheetEditable =
+    !thumbnail &&
+    ownedArtifactUrl(item.url) &&
+    isEditableSheet(kind, item.name, item.mimeType ?? '');
+  const handleSheetSave = useCallback(
+    async (
+      edits: ReadonlyMap<string, string>,
+      addedRows: ReadonlyMap<number, number>,
+      addedCols: ReadonlyMap<number, number>,
+    ) => {
+      const hasBom =
+        buffer !== null &&
+        buffer.byteLength >= 3 &&
+        new Uint8Array(buffer, 0, 3).every((byte, index) => byte === [0xef, 0xbb, 0xbf][index]);
+      const bytes =
+        kind === 'csv' && text !== null
+          ? applyCsvEdits(
+              text,
+              item.name,
+              item.mimeType ?? '',
+              edits,
+              addedRows.get(0) ?? 0,
+              addedCols.get(0) ?? 0,
+              hasBom,
+            )
+          : buffer
+            ? await applyWorkbookEdits(buffer, edits, addedRows, addedCols)
+            : null;
+      if (!bytes) throw new Error('The file is not ready to save.');
+      const saved = await saveEditedArtifact(item.id, item.name, item.mimeType ?? '', bytes);
+      onSaved?.(saved);
+    },
+    [kind, text, buffer, item.id, item.name, item.mimeType, onSaved],
+  );
   if (error || left || (kind === 'csv' && text !== null && !csv && mode === 'preview'))
     return (
       <PreviewUnavailable
@@ -585,7 +924,15 @@ export default function AttachmentData({
     );
   if (kind === 'presentation')
     return <SlidesView buffer={buffer} onDetail={onDetail} onError={fail} />;
-  if (content?.kind === 'sheets') return <SheetView sheets={content.sheets} onDetail={onDetail} />;
+  if (content?.kind === 'sheets')
+    return (
+      <SheetView
+        sheets={content.sheets}
+        onDetail={onDetail}
+        editable={sheetEditable}
+        onSave={sheetEditable ? handleSheetSave : undefined}
+      />
+    );
   if (content?.kind === 'archive')
     return content.entries.length ? (
       <ArchiveView entries={content.entries} />
@@ -628,6 +975,14 @@ export default function AttachmentData({
         onLeave={() => setLeft(true)}
       />
     );
-  if (csv) return <SheetView sheets={csv} onDetail={onDetail} />;
+  if (csv)
+    return (
+      <SheetView
+        sheets={csv}
+        onDetail={onDetail}
+        editable={sheetEditable}
+        onSave={sheetEditable ? handleSheetSave : undefined}
+      />
+    );
   return <PreviewUnavailable item={item} />;
 }
