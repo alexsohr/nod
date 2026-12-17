@@ -75,7 +75,7 @@ export async function modelServiceError(
     }
   } catch {
   } finally {
-    await reader?.cancel().catch(() => {});
+    void reader?.cancel().catch(() => {});
     reader?.releaseLock();
   }
   const details = modelErrorText(reason, secrets).slice(0, 2000);

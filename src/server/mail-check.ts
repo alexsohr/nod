@@ -1,8 +1,9 @@
 import type { DecisionModel, DecisionQuestion } from '../ports/decisions.ts';
 import type { MemoryCurator } from '../ports/memory-curator.ts';
-import type { MailCheck } from './integration-result.ts';
+import type { Mail, MailCheck } from './integration-result.ts';
 import { spendingLimitReached } from './ledger.ts';
 import { logFailure } from './failure-log.ts';
+import { createTextRedactor } from './redaction.ts';
 
 const decisionFailures: Record<string, string> = {
   decision_http: 'the check model request failed',
@@ -11,6 +12,35 @@ const decisionFailures: Record<string, string> = {
   decision_json: 'the check model returned invalid JSON',
   decision_validation: 'the check model returned an invalid response',
 };
+const redact = createTextRedactor([]);
+
+function providerSaid(value: unknown, email: Mail) {
+  if (typeof value !== 'string') return undefined;
+  const text = value
+    .replace(/[\p{Cc}\s]+/gu, ' ')
+    .trim()
+    .slice(0, 600);
+  const content = [email.from, email.subject, email.text]
+    .join('\n')
+    .replace(/\s+/g, ' ')
+    .toLowerCase();
+  const echoed = Array<boolean>(text.length).fill(false);
+  const lower = text.toLowerCase();
+  for (let at = 0; at + 12 <= text.length; at++)
+    if (content.includes(lower.slice(at, at + 12))) echoed.fill(true, at, at + 12);
+  const said = redact(
+    text.replace(/\S/gu, (character, at: number) => (echoed[at] ? '\0' : character)),
+  )
+    .replace(/\0(?:\s*\0)*/g, '[redacted]')
+    .replace(/\b(?:[a-z][\w+.-]*:\/\/|www\.)\S+/gi, '[redacted]')
+    .replace(/[^\s@"'<>()]+@[^\s@"'<>()]+/g, '[redacted]')
+    .replace(/\b(?=[\w-]*\d)[\w-]{16,}\b|\d{4,}/g, '[redacted]')
+    .replace(/(?:\[redacted\]\W*){2,}/g, '[redacted] ')
+    .replaceAll('"', "'")
+    .trim();
+  if (!said.replace(/\[redacted\]/g, '').replace(/\W/g, '')) return undefined;
+  return said.length > 200 ? `${said.slice(0, 200)}…` : said;
+}
 
 export function createMailCheck({
   curator,
@@ -155,7 +185,14 @@ export function createMailCheck({
               ...(httpStatus === undefined ? {} : { status: httpStatus }),
             }),
           );
-          return `${decisionFailures[code] ?? 'the check model request failed'}${httpStatus === undefined ? '' : ` (HTTP ${httpStatus})`}`;
+          const model = (error as { providerModel?: unknown })?.providerModel;
+          const said = providerSaid((error as { providerReason?: unknown })?.providerReason, email);
+          const details = [
+            httpStatus === undefined ? undefined : `HTTP ${httpStatus}`,
+            typeof model === 'string' && /^[\w.:/~-]{1,120}$/.test(model) ? model : undefined,
+            said === undefined ? undefined : `the provider said "${said}"`,
+          ].filter(Boolean);
+          return `${decisionFailures[code] ?? 'the check model request failed'}${details.length ? ` (${details.join(', ')})` : ''}`;
         }
       }),
     );
