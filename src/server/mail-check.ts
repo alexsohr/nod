@@ -14,9 +14,13 @@ const decisionFailures: Record<string, string> = {
 };
 const redact = createTextRedactor([]);
 
-function providerSaid(value: unknown, email: Mail) {
+const words = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+
+function providerSaid(value: unknown, email: Mail, known: Set<string>) {
   if (typeof value !== 'string') return undefined;
   const text = value
+    .replace(/\\u([\da-f]{4})/gi, (_, code: string) => String.fromCharCode(parseInt(code, 16)))
+    .replace(/\\(["'\\/])/g, '$1')
     .replace(/[\p{Cc}\s]+/gu, ' ')
     .trim()
     .slice(0, 600);
@@ -24,22 +28,25 @@ function providerSaid(value: unknown, email: Mail) {
     .join('\n')
     .replace(/\s+/g, ' ')
     .toLowerCase();
+  const owned = new Set(words(content).filter((word) => !known.has(word)));
   const echoed = Array<boolean>(text.length).fill(false);
   const lower = text.toLowerCase();
   for (let at = 0; at + 12 <= text.length; at++)
     if (content.includes(lower.slice(at, at + 12))) echoed.fill(true, at, at + 12);
   const said = redact(
-    text.replace(/\S/gu, (character, at: number) => (echoed[at] ? '\0' : character)),
+    text
+      .replace(/\S/gu, (character, at: number) => (echoed[at] ? '\0' : character))
+      .replace(/[\p{L}\p{N}]+/gu, (word) => (owned.has(word.toLowerCase()) ? '\0' : word)),
   )
     .replace(/\0(?:\s*\0)*/g, '[redacted]')
     .replace(/\b(?:[a-z][\w+.-]*:\/\/|www\.)\S+/gi, '[redacted]')
     .replace(/[^\s@"'<>()]+@[^\s@"'<>()]+/g, '[redacted]')
     .replace(/\b(?=[\w-]*\d)[\w-]{16,}\b|\d{4,}/g, '[redacted]')
-    .replace(/(?:\[redacted\]\W*){2,}/g, '[redacted] ')
+    .replace(/(?:\[redacted\][^\w[]*){2,}/g, '[redacted] ')
     .replaceAll('"', "'")
     .trim();
   if (!said.replace(/\[redacted\]/g, '').replace(/\W/g, '')) return undefined;
-  return said.length > 200 ? `${said.slice(0, 200)}…` : said;
+  return said.length > 200 ? `${said.slice(0, 200).replace(/\[[^\]]*$/, '')}…` : said;
 }
 
 export function createMailCheck({
@@ -66,6 +73,13 @@ export function createMailCheck({
       },
     ],
   };
+  const known = new Set(
+    words(
+      [accessInstructions, ...accessQuestion.choices.map(({ description }) => description)].join(
+        ' ',
+      ),
+    ),
+  );
   const slots = 6;
   let checking = 0;
   const expired = Symbol('mail check limit');
@@ -186,7 +200,11 @@ export function createMailCheck({
             }),
           );
           const model = (error as { providerModel?: unknown })?.providerModel;
-          const said = providerSaid((error as { providerReason?: unknown })?.providerReason, email);
+          const said = providerSaid(
+            (error as { providerReason?: unknown })?.providerReason,
+            email,
+            known,
+          );
           const details = [
             httpStatus === undefined ? undefined : `HTTP ${httpStatus}`,
             typeof model === 'string' && /^[\w.:/~-]{1,120}$/.test(model) ? model : undefined,
