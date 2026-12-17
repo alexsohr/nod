@@ -11694,17 +11694,18 @@ process.stdout.write(JSON.stringify(answer));
     platform: 'darwin',
     ...options,
   });
+  const allCalls = async () =>
+    (await readFile(log, 'utf8').catch(() => ''))
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => JSON.parse(line).args.join(' '));
   return {
     helper,
     presence,
     events,
     clipboard: () => clipboard,
-    calls: async () =>
-      (await readFile(log, 'utf8').catch(() => ''))
-        .split('\n')
-        .filter(Boolean)
-        .map((line) => JSON.parse(line).args.join(' '))
-        .filter((call) => !call.startsWith('list-windows')),
+    calls: async () => (await allCalls()).filter((call) => !call.startsWith('list-windows')),
+    windowCalls: async () => (await allCalls()).filter((call) => call.startsWith('list-windows')),
   };
 }
 
@@ -13120,6 +13121,66 @@ test('computer use fails fast on macOS screenshot when Screen Recording is denie
       return true;
     },
   );
+});
+
+test('computer use gives macOS window listing the full read deadline and retries a screenshot once on an unstable window inventory', async (t) => {
+  const unstable = {
+    ok: false,
+    error: {
+      code: 'TIMEOUT',
+      message: 'Global application window inventory did not stabilize before deadline',
+      details: { kind: 'global_window_inventory_unstable', attempts: 0 },
+    },
+  };
+  const granted = {
+    ok: true,
+    data: {
+      permissions: {
+        accessibility: { state: 'granted' },
+        screen_recording: { state: 'granted' },
+      },
+      supported_surfaces: ['window', 'menubar'],
+    },
+  };
+  const preview = { op: 'screenshot', app: 'Preview', window: 'w-1', noSecureFocus: true };
+
+  const listed = await fakeDesktop(t, {
+    status: granted,
+    'list-windows': [{ ok: true, data: [{ id: 'w-1', pid: 7, title: 'Report.pdf' }] }],
+  });
+  await listed.helper.request({ op: 'windows', app: 'Preview', pid: 7 });
+  await listed.helper.request({ op: 'inspect', app: 'Preview', window: 'w-1', focus: true });
+  assert.deepEqual(
+    (await listed.windowCalls()).filter((call) => call.startsWith('list-windows --app')),
+    [
+      'list-windows --app Preview --timeout-ms 25000',
+      'list-windows --app Preview --timeout-ms 25000',
+    ],
+  );
+
+  const recovers = await fakeDesktop(t, {
+    status: granted,
+    screenshot: [unstable, { ok: true, data: {} }],
+  });
+  const captured = await recovers.helper.request(preview);
+  assert.equal(captured.image, Buffer.from('png').toString('base64'));
+  assert.equal((await recovers.calls()).filter((call) => call.startsWith('screenshot')).length, 2);
+
+  const stays = await fakeDesktop(t, { status: granted, screenshot: unstable });
+  await assert.rejects(stays.helper.request(preview), (error) => {
+    assert.match(error.message, /^TIMEOUT: Global application window inventory did not stabilize/);
+    assert.match(error.message, /macOS did not list Preview's windows in time, twice/);
+    assert.match(error.message, /details: attempts=0/);
+    return true;
+  });
+  assert.equal((await stays.calls()).filter((call) => call.startsWith('screenshot')).length, 2);
+
+  const other = await fakeDesktop(t, {
+    status: granted,
+    screenshot: refused('WINDOW_NOT_FOUND', "Window 'w-1' was not found"),
+  });
+  await assert.rejects(other.helper.request(preview), /WINDOW_NOT_FOUND/);
+  assert.equal((await other.calls()).filter((call) => call.startsWith('screenshot')).length, 1);
 });
 
 test('computer use resolves macOS bundle_id for main executable only and handles pid reuse', async (t) => {
