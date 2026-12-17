@@ -8781,7 +8781,7 @@ test('tool results stay visible when the context has no room left', async (t) =>
         };
         const stream = createAssistantMessageEventStream();
         stream.push({ type: 'start', partial: message });
-        stream.push({ type: 'done', reason: message.stopReason, message });
+        stream.push({ type: 'done', reason: step === 1 ? 'toolUse' : 'stop', message });
         return stream;
       };
       return result;
