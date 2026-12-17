@@ -18,7 +18,7 @@ import {
 import { createServer } from 'node:net';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
-import { Readable, Transform, Writable } from 'node:stream';
+import { Transform, Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { isDeepStrictEqual } from 'node:util';
 import { createGunzip } from 'node:zlib';
@@ -755,7 +755,7 @@ function timeLeft(span = 45_000) {
 export async function resumableDownload(
   url,
   path,
-  { bytes, fetch: request = fetch, signal, save = true, onData = () => {} },
+  { bytes, fetch: request = fetch, signal, save = true, onData = () => {}, onEnd = () => {} },
 ) {
   const metadata = save ? await lstat(path).catch(() => undefined) : undefined;
   const start = metadata?.isFile() && metadata.size < bytes ? metadata.size : 0;
@@ -783,9 +783,13 @@ export async function resumableDownload(
     }
     return response;
   }
-  async function* whole() {
+  async function* stream({ signal: reading }) {
     let file;
     let response;
+    let reader;
+    let incoming;
+    const cancel = () => reader?.cancel().catch(() => {});
+    reading.addEventListener('abort', cancel, { once: true });
     try {
       response = await respond(start > 0);
       const resumed =
@@ -801,28 +805,58 @@ export async function resumableDownload(
           status: response?.status,
         });
       }
-      if (start && resumed) {
-        reused = start;
-        yield* createReadStream(path, { end: start - 1, signal });
-      }
-      for await (const chunk of response.body) {
+      reader = response.body.getReader();
+      reused = resumed ? start : 0;
+      let received = reused;
+      async function next() {
+        const { done, value } = await reader.read().catch((error) => {
+          interrupted = true;
+          throw error;
+        });
+        if (done) return;
         onData();
+        received += value.length;
+        if (received > bytes) throw new Error('The Nod download is larger than expected.');
         if (save && !file) {
-          if (start && !resumed) await rm(path, { force: true });
-          file = await open(path, start && resumed ? 'a' : 'wx', 0o600);
+          if (start && !reused) await rm(path, { force: true });
+          file = await open(path, reused ? 'a' : 'wx', 0o600);
         }
-        await file?.appendFile(chunk);
-        yield chunk;
+        await file?.appendFile(value);
+        return value;
       }
+      if (reused) {
+        let offset = 0;
+        let saved = reused;
+        async function saveAhead() {
+          while (offset < saved) {
+            const chunk = await next();
+            if (!chunk || offset === saved) return chunk;
+            saved = received;
+          }
+        }
+        incoming = saveAhead();
+        incoming.catch(() => {});
+        while (offset < saved) {
+          const end = saved;
+          yield* createReadStream(path, { start: offset, end: end - 1, signal: reading });
+          offset = end;
+        }
+        const pending = await incoming;
+        if (pending) yield pending;
+      }
+      for (let chunk; (chunk = await next());) yield chunk;
     } catch (error) {
-      interrupted = !stream.destroyed;
-      await response?.body?.cancel().catch(() => {});
+      interrupted = !reading.aborted && (!reader || interrupted);
+      if (!reader) await response?.body?.cancel().catch(() => {});
       throw error;
     } finally {
+      reading.removeEventListener('abort', cancel);
+      await cancel();
+      await incoming?.catch(() => {});
       await file?.close();
+      onEnd();
     }
   }
-  const stream = Readable.from(whole(), { objectMode: false });
   return {
     secondsLeft: (received) => estimate(Math.max(0, received - reused), bytes - received),
     stream,
@@ -876,8 +910,8 @@ function downloadRuntime(release, options) {
         signal: downloadSignal,
         save,
         onData: alive,
+        onEnd: () => clearTimeout(timer),
       });
-      download.stream.once('end', () => clearTimeout(timer));
       return download.stream;
     },
     {
