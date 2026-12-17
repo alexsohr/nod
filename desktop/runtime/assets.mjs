@@ -781,7 +781,8 @@ export async function resumableDownload(
     }
     return response;
   }
-  async function* network() {
+  async function* whole() {
+    let file;
     try {
       let response = await respond(start > 0);
       const resumed =
@@ -793,31 +794,24 @@ export async function resumableDownload(
       }
       if (!response?.ok || !response.body || (response.status === 206 && !resumed)) {
         await response?.body?.cancel();
-        throw Object.assign(new Error('The Nod download is unavailable. Try again.'), {
+        const reason = response?.ok ? 'returned invalid data' : 'failed';
+        throw Object.assign(new Error(`The Nod download ${reason} (HTTP ${response?.status}).`), {
           status: response?.status,
         });
       }
-      let skip = resumed ? 0 : start;
+      if (start && resumed) yield* createReadStream(path, { end: start - 1, signal });
       for await (const chunk of response.body) {
         onData();
-        const data = chunk.subarray(Math.min(skip, chunk.length));
-        skip -= chunk.length - data.length;
-        if (data.length) yield data;
+        if (save && !file) {
+          if (start && !resumed) await rm(path, { force: true });
+          file = await open(path, start && resumed ? 'a' : 'wx', 0o600);
+        }
+        await file?.appendFile(chunk);
+        yield chunk;
       }
     } catch (error) {
       interrupted = true;
       throw error;
-    }
-  }
-  async function* whole() {
-    let file;
-    try {
-      if (start) yield* createReadStream(path, { end: start - 1, signal });
-      for await (const chunk of network()) {
-        if (save) file ??= await open(path, 'a', 0o600);
-        await file?.appendFile(chunk);
-        yield chunk;
-      }
     } finally {
       await file?.close();
     }

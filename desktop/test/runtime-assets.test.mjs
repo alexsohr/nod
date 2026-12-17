@@ -2914,6 +2914,8 @@ test('runtime download keeps a slow connection going and resumes its saved bytes
       assert.ok(saved.includes(partial));
       assert.ok(saved.every((name) => [partial, stalled.release.id].includes(name)));
       assert.equal(await findRuntimeAssets(stalled), undefined);
+      if (server !== 'resumes')
+        await writeFile(join(stalled.cacheRoot, partial), Buffer.alloc(half));
       const ranges = [];
       const resumed = await openRuntimeAssets({
         ...stalled,
