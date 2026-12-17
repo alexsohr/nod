@@ -2598,17 +2598,17 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
   const inactivityTimeoutMs = dependencies.turnInactivityMs ?? turnInactivityMs;
   const maxWallClockMs = dependencies.turnMaxWallClockMs ?? turnMaxWallClockMs;
   let timeoutKind: 'inactivity' | 'ceiling' | undefined;
-  let lastProgressAt = Date.now();
+  let lastProgressAt = performance.now();
   let activeBoundedCalls = 0;
   let inactivityTimer: ReturnType<typeof setTimeout> | undefined;
   const touchProgress = () => {
-    lastProgressAt = Date.now();
+    lastProgressAt = performance.now();
   };
   const scheduleInactivityCheck = () => {
     clearTimeout(inactivityTimer);
     inactivityTimer = undefined;
     if (settledTurn || signal.aborted || stopping || activeBoundedCalls > 0) return;
-    const remaining = inactivityTimeoutMs - (Date.now() - lastProgressAt);
+    const remaining = inactivityTimeoutMs - (performance.now() - lastProgressAt);
     if (remaining <= 0) {
       timeoutKind ??= 'inactivity';
       abortTurns([turnId]);
