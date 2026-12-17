@@ -12958,8 +12958,9 @@ test('computer use reports macOS permissions and bounded details on window inven
     (error) => {
       assert.match(
         error.message,
-        /^TIMEOUT: Global application window inventory did not stabilize before deadline /,
+        /^TIMEOUT: Global application window inventory did not stabilize before deadline\. The computer did not finish listing Preview's windows in time\. /,
       );
+      assert.match(error.message, /Grant Screen Recording to Nod in System Settings/);
       assert.match(error.message, /permissions: accessibility=granted, screen_recording=denied/);
       assert.match(
         error.message,
@@ -12979,7 +12980,7 @@ test('computer use reports macOS permissions and bounded details on window inven
     (error) => {
       assert.match(
         error.message,
-        /^TIMEOUT: Global application window inventory did not stabilize before deadline /,
+        /^TIMEOUT: Global application window inventory did not stabilize before deadline\. The computer did not finish listing Preview's windows in time\. /,
       );
       assert.match(
         error.message,
@@ -13169,7 +13170,10 @@ test('computer use gives macOS window listing the full read deadline and retries
   const stays = await fakeDesktop(t, { status: granted, screenshot: unstable });
   await assert.rejects(stays.helper.request(preview), (error) => {
     assert.match(error.message, /^TIMEOUT: Global application window inventory did not stabilize/);
-    assert.match(error.message, /macOS did not list Preview's windows in time, twice/);
+    assert.match(
+      error.message,
+      /did not finish listing Preview's windows in time, twice\. Try again/,
+    );
     assert.match(error.message, /details: attempts=0/);
     return true;
   });
