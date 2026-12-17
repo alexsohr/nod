@@ -239,6 +239,14 @@ function needsInstruction(authority: OwnerInstructions | null) {
   return authority?.requiresReplacement || !hasOwnerInstructions(authority);
 }
 
+function requireInstruction(authority: OwnerInstructions | null) {
+  if (needsInstruction(authority))
+    throw Object.assign(
+      invalid('Edit this schedule and save a complete work instruction before you start it.'),
+      { notRun: true },
+    );
+}
+
 function invalid(message: string) {
   return Object.assign(new Error(message), { statusCode: 400 });
 }
@@ -1187,6 +1195,8 @@ export function createSchedules(dependencies: ScheduleDependencies) {
   }
 
   function updateValue(previous: ScheduleRow, input: z.infer<typeof updateSchema>) {
+    if (input.enabled === true && input.prompt === undefined)
+      requireInstruction(previous.authority);
     const inheritedWatch =
       previous.kind === 'once' || input.kind === 'once' ? null : previous.watch;
     const next = {
@@ -1558,10 +1568,7 @@ export function createSchedules(dependencies: ScheduleDependencies) {
           : fresh
             ? mergeOwnerInstructions(previous.authority, fresh)
             : previous.authority;
-      if (input.enabled === true && needsInstruction(authorized))
-        throw invalid(
-          'Edit this schedule and save a complete work instruction before you start it.',
-        );
+      if (input.enabled === true) requireInstruction(authorized);
       await cancelPending(client, previous);
       const timingChanged = ['kind', 'cron', 'runAt', 'timeZone', 'enabled'].some(
         (key) => key in input,

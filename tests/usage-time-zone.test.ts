@@ -163,6 +163,14 @@ test('Usage uses the computer time zone for activity and opened logs', async (t)
   const step = dom.window.document.querySelector('.usage-log-rows time');
   assert.equal(step?.textContent, formatTime(at, local, { seconds: true }));
   assert.notEqual(step?.textContent, formatTime(at, saved, { seconds: true }));
+
+  const unknown = { ...view, month: { ...view.month, timeZone: 'Synthetic/Unknown' } };
+  data.set('/api/trust', unknown);
+  await act(async () => {
+    pageDataCache.update('/api/trust', () => unknown);
+    root.render(createElement(Usage, { key: 'unknown' }));
+  });
+  assert.ok(dom.window.document.querySelector('.usage-overview')?.textContent?.includes('October'));
 });
 
 test(

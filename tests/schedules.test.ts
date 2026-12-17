@@ -3014,12 +3014,23 @@ test(
           assert.equal(paused.enabled, false);
           assert.equal(paused.nextRun, null);
           assert.equal((await runs(incomplete.id)).length, 0);
+          const resume = { id: incomplete.id, enabled: true };
+          for (const check of [
+            personal.prepareScheduleChange,
+            personal.validateReview,
+            personal.manage,
+          ])
+            await assert.rejects(check('schedule_update', resume), {
+              statusCode: 400,
+              notRun: true,
+            });
           assert.equal(
             (await request('PATCH', `/api/schedules/${incomplete.id}`, { enabled: true }))
               .statusCode,
             400,
           );
           const replacement = await request('PATCH', `/api/schedules/${incomplete.id}`, {
+            enabled: true,
             prompt: 'Read the synthetic report. Never send email.',
           });
           assert.equal(replacement.statusCode, 200, replacement.body);

@@ -27,6 +27,7 @@ import { usePageData } from '../hooks/use-page-data';
 import { api, errorMessage } from '../lib/api';
 import { navigate } from '../lib/navigation';
 import {
+  browserDateFormat,
   dayKey,
   formatDayLabel,
   formatNumber,
@@ -74,7 +75,7 @@ function saveLimits(body: { monthlyUsd?: number | null; preparationUsd?: number 
 
 function useMonthFormat(month: TrustView['month']) {
   const format = useDateFormat();
-  return month.timeZone ? { ...format, timeZone: month.timeZone } : format;
+  return month.timeZone ? browserDateFormat(format, month.timeZone) : format;
 }
 
 function Chart({ month, limit }: { month: TrustView['month']; limit: number | undefined }) {
