@@ -6570,6 +6570,26 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         assert.deepEqual(clipboardWrites, []);
         assert.equal(clipboardText, 'Existing clipboard');
         copyRequestFails = false;
+        window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+        await act(async () => root.render(createElement(BrowserHandoff, { key: 'desktop', turnId: 'desktop' })));
+        const desktopFrame = document.querySelector('.browser-handoff-screen img');
+        Object.defineProperty(desktopFrame, 'naturalWidth', { value: 100 });
+        Object.defineProperty(desktopFrame, 'naturalHeight', { value: 100 });
+        desktopFrame.getBoundingClientRect = frame.getBoundingClientRect;
+        await act(async () => desktopFrame.dispatchEvent(new Event('load')));
+        received.length = 0;
+        await act(async () => desktopFrame.dispatchEvent(new dom.window.PointerEvent('click', {
+          pointerType: 'mouse', bubbles: true, clientX: 50, clientY: 50,
+        })));
+        const field = document.activeElement;
+        assert.equal(field.tagName, 'TEXTAREA');
+        await act(async () => {
+          field.value = '你';
+          field.dispatchEvent(new dom.window.CompositionEvent('compositionend', { bubbles: true, data: '你' }));
+          field.dispatchEvent(new dom.window.InputEvent('input', { bubbles: true }));
+        });
+        assert.deepEqual(received, [{ type: 'text', text: '你' }]);
+        assert.equal(field.value, '');
         copiedText = 'Stale selected text';
         let releaseClosedCopy;
         copyResponseGate = new Promise(resolve => { releaseClosedCopy = resolve; });

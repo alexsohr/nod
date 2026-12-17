@@ -266,7 +266,7 @@ export function BrowserHandoff({
       queue({ type: 'key', key: 'Enter' });
       return forget();
     }
-    if (line.length > 64) forget();
+    if (!touch || line.length > 64) forget();
   }
 
   function typingKey(event: React.KeyboardEvent<HTMLTextAreaElement>) {
@@ -739,21 +739,19 @@ export function BrowserHandoff({
         onKeyDown={key}
         onPaste={paste}
       >
-        {touch && (
-          <textarea
-            ref={keyboard}
-            className="browser-handoff-keyboard"
-            aria-label="Type in Nod's browser"
-            tabIndex={-1}
-            autoCapitalize="off"
-            autoComplete="off"
-            autoCorrect="off"
-            spellCheck={false}
-            onInput={typing}
-            onCompositionEnd={typing}
-            onKeyDown={typingKey}
-          />
-        )}
+        <textarea
+          ref={keyboard}
+          className="browser-handoff-keyboard"
+          aria-label="Type in Nod's browser"
+          tabIndex={-1}
+          autoCapitalize="off"
+          autoComplete="off"
+          autoCorrect="off"
+          spellCheck={false}
+          onInput={typing}
+          onCompositionEnd={typing}
+          onKeyDown={typingKey}
+        />
         {!unavailable && (
           <img
             key={attempt}
@@ -789,7 +787,9 @@ export function BrowserHandoff({
               const tapped = pointer
                 ? pointer === 'touch'
                 : window.matchMedia('(pointer: coarse)').matches;
-              (tapped ? keyboard.current : screen.current)?.focus({ preventScroll: true });
+              (tapped || !touch ? keyboard.current : screen.current)?.focus({
+                preventScroll: true,
+              });
             }}
             onContextMenu={(event) => event.preventDefault()}
           />
