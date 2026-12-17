@@ -325,6 +325,7 @@ export async function openDatabase({ dataRoot, resourcesPath, signal, onEvent })
       await rm(passwordFile, { force: true });
     }
   }
+  await stopLeftover({ data, password: state.password, pgCtl, env, signal }).catch(() => {});
   let port;
   const start = async (abort) => {
     abort?.throwIfAborted();
@@ -376,25 +377,17 @@ export async function openDatabase({ dataRoot, resourcesPath, signal, onEvent })
   };
   const running = async () => alive((await lockOwner(data))?.pid);
   for (let attempt = 1; ; attempt++) {
-    try {
-      await stopLeftover({ data, password: state.password, pgCtl, env, signal });
-      if (await running()) throw new Error('The database lock still refers to a live process.');
-    } catch (cause) {
-      signal?.throwIfAborted();
-      throw failure(
-        'NOD_DATABASE_START_FAILED',
-        'Nod could not verify that its previous database stopped.',
-        cause,
-      );
-    }
     port = await availablePort();
     try {
       await start(signal);
       break;
     } catch (cause) {
       signal?.throwIfAborted();
-      if (attempt < 3) continue;
       const details = await logTail(log);
+      if (attempt < 3) {
+        await stopLeftover({ data, password: state.password, pgCtl, env, signal }).catch(() => {});
+        continue;
+      }
       await checkSpace(root);
       throw await databaseFailure(
         'NOD_DATABASE_START_FAILED',
