@@ -331,7 +331,7 @@ export function createTrust(options: {
       const blocked = `"${recordedTitle(action)}" (${action})`;
       if (replacesInstruction && verdict === true && !sources.length)
         throw new Error(
-          `The trust check couldn't allow ${blocked}: only the owner's own chat message can set or replace a schedule's instruction. It didn't run and the owner wasn't asked. Nothing was sent or changed. The owner can change the instruction in chat.`,
+          `The trust check couldn't allow ${blocked}: only the owner's own chat message can set or replace a schedule's instruction. It didn't run and the owner wasn't asked. Nothing was sent or changed. To change it, the owner sends Nod a new chat message; a reply to this scheduled run doesn't count.`,
         );
       const failed = failure?.error as { message?: unknown; code?: unknown; status?: unknown };
       const details = [

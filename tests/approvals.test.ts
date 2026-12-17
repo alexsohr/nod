@@ -2327,6 +2327,12 @@ test(
               },
               /The review failed: The decision service could not complete the check\. \(decision_http, HTTP 503\)/,
             ],
+            [
+              () => {
+                throw new Error('The action review model did not answer: the request timed out.');
+              },
+              /The review failed: The action review model did not answer: the request timed out\./,
+            ],
             [null, /The review gave no usable answer\./],
             [() => ({ run: true, source: 'schedule:9' }), /\(out_of_range\)/],
           ] as const) {
