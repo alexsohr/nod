@@ -88,6 +88,20 @@ async function readComputerState(path, distribution) {
     return saved;
 }
 
+async function removeStaging(saved, distribution) {
+  const folder = saved?.staging;
+  if (!generatedComputerPath(folder, `${distribution}-extract`)) return;
+  try {
+    if ((await lstat(folder)).isDirectory()) {
+      await rm(join(folder, 'guest.tar'), { force: true });
+      await rmdir(folder);
+    }
+  } catch (error) {
+    if (error.code !== 'ENOENT' && error.code !== 'ENOTEMPTY') throw error;
+  }
+  delete saved.staging;
+}
+
 const unrepairableWslCodes = new Set([
   'ERROR_FILE_EXISTS',
   'ERROR_ALREADY_EXISTS',
@@ -371,6 +385,7 @@ async function prepareWindows(options, onComputerStart, progress) {
   const distribution = distributionName(dataRoot);
   const configPath = join(controlRoot, 'state.json');
   let saved = await readComputerState(configPath, distribution);
+  await removeStaging(saved, distribution);
   progress.step = 'wsl';
   const { ready, registered } = await distributions(wsl, hostEnvironment, signal);
   const finished = saved !== undefined && saved.initializing !== true;
@@ -472,12 +487,14 @@ async function prepareWindows(options, onComputerStart, progress) {
         ),
         existing ? {} : { code: 'NOD_COMPUTER_STORAGE_FULL' },
       );
-    const staging = extractOnTarget
-      ? await mkdtemp(join(computerPath, 'nod-extract-'))
-      : controlRoot;
-    const image = join(staging, 'guest.tar');
+    if (extractOnTarget)
+      saved.staging = await mkdtemp(join(computerPath, `${distribution}-extract-`));
+    const image = join(extractOnTarget ? saved.staging : controlRoot, 'guest.tar');
     try {
-      if (extractOnTarget) await protectWindowsProfile(staging, resourcesPath);
+      if (extractOnTarget) {
+        await protectWindowsProfile(saved.staging, resourcesPath);
+        await save();
+      }
       if (!present) {
         if (!options.resolveDownloadUrl)
           throw new Error(
@@ -537,8 +554,6 @@ async function prepareWindows(options, onComputerStart, progress) {
           { timeout: 900_000, input: createReadStream(image) },
         );
       }
-      saved.guest = manifest.guest.sha256;
-      await save();
     } catch (error) {
       if (!existing && (error.wslCode === 'ERROR_DISK_FULL' || error.code === 'ENOSPC')) {
         error.code = 'NOD_COMPUTER_STORAGE_FULL';
@@ -546,9 +561,11 @@ async function prepareWindows(options, onComputerStart, progress) {
       }
       throw error;
     } finally {
-      await rm(image, { force: true });
-      if (extractOnTarget) await rmdir(staging);
+      if (extractOnTarget) await removeStaging(saved, distribution);
+      else await rm(image, { force: true });
     }
+    saved.guest = manifest.guest.sha256;
+    await save();
     await rm(archive, { force: true });
   }
   progress.step = 'start';
@@ -659,6 +676,7 @@ export async function removeWindowsComputer(dataRoot) {
   const env = windowsEnvironment();
   const wsl = join(env.SYSTEMROOT, 'System32/wsl.exe');
   const saved = await readComputerState(join(dataRoot, 'desktop-runtime/state.json'), distribution);
+  await removeStaging(saved, distribution);
   const listed = await distributions(wsl, env);
   if (listed.registered.includes(distribution))
     await execute(wsl, ['--unregister', distribution], { env, timeout: 300_000 });

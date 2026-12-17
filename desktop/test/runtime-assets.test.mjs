@@ -5269,6 +5269,7 @@ if (args[0] === '--import') {
     state.registered = state.ready = [args[1]];
     state.imported = args[2];
     state.importSource = args[3];
+    state.staging = JSON.parse(readFileSync(${JSON.stringify(join(profile, 'desktop-runtime', 'state.json'))}, 'utf8')).staging;
     writeFileSync(join(args[2], 'ext4.vhdx'), 'synthetic computer disk');
   }
 }
@@ -5383,10 +5384,17 @@ process.exit(code);
     await writeFile(join(occupied, 'ext4.vhdx'), 'synthetic existing computer');
     await wsl({ ready: [], registered: [], broken: false });
     const space = 2 * 1024 ** 3 + expanded.length + 4;
+    const interrupted = await mkdtemp(join(elsewhere, `${distribution}-extract-`));
+    const neighbor = await mkdtemp(join(elsewhere, `${distribution}-extract-`));
+    await writeFile(join(interrupted, 'guest.tar'), expanded);
+    await writeFile(join(neighbor, 'guest.tar'), 'unrelated');
+    await writeFile(configPath, JSON.stringify({ ...(await saved()), staging: interrupted }));
     await assert.rejects(
       prepare(elsewhere, async () => ({ bavail: space, bsize: 1, dev: 1 })),
       { code: 'NOD_COMPUTER_STORAGE_FULL', step: 'assets' },
     );
+    await assert.rejects(stat(interrupted), { code: 'ENOENT' });
+    assert.equal(await readFile(join(neighbor, 'guest.tar'), 'utf8'), 'unrelated');
     assert.equal(downloads, 1);
     assert.ok(!(await wsl()).some((call) => call.startsWith('--import')));
     assert.equal(sha256(await readFile(kept)), sha256(archive));
@@ -5417,7 +5425,13 @@ process.exit(code);
     assert.equal((await saved()).initializing, false);
     await assert.rejects(stat(failedComputer), { code: 'ENOENT' });
     await assert.rejects(stat(kept), { code: 'ENOENT' });
-    const { imported: computer, importSource } = JSON.parse(await readFile(statePath, 'utf8'));
+    const {
+      imported: computer,
+      importSource,
+      staging,
+    } = JSON.parse(await readFile(statePath, 'utf8'));
+    assert.equal(staging, dirname(importSource));
+    assert.equal((await saved()).staging, undefined);
     assert.equal(dirname(dirname(importSource)), elsewhere);
     await assert.rejects(stat(dirname(importSource)), { code: 'ENOENT' });
     assert.notEqual(computer, occupied);
@@ -5548,11 +5562,20 @@ process.exit(code);
     await assert.rejects(removeWindowsComputer(profile));
     assert.deepEqual(
       (await readdir(elsewhere)).sort(),
-      [distribution, relative(elsewhere, computer), 'keep.txt'].sort(),
+      [
+        distribution,
+        relative(elsewhere, computer),
+        relative(elsewhere, neighbor),
+        'keep.txt',
+      ].sort(),
     );
     await wsl({ offline: false });
     await removeWindowsComputer(profile);
-    assert.deepEqual((await readdir(elsewhere)).sort(), [distribution, 'keep.txt'].sort());
+    assert.deepEqual(
+      (await readdir(elsewhere)).sort(),
+      [distribution, relative(elsewhere, neighbor), 'keep.txt'].sort(),
+    );
+    assert.equal(await readFile(join(neighbor, 'guest.tar'), 'utf8'), 'unrelated');
     assert.deepEqual(await readdir(occupied), ['ext4.vhdx']);
     assert.equal(
       await readFile(join(occupied, 'ext4.vhdx'), 'utf8'),
