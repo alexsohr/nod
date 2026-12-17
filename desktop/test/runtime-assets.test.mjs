@@ -3106,6 +3106,41 @@ test('a saved archive still needs every file hash to pass before the runtime is 
   await assert.rejects(stat(join(assets.root, options.release.files[1].path)), { code: 'ENOENT' });
 });
 
+test('a runtime download discards a corrupt prefix when decoding fails during a resume', async (t) => {
+  const options = await fixture(t);
+  const prefix = 1024 * 1024;
+  const archive = options.release.archive;
+  archive.bytes += prefix;
+  const partial = join(
+    options.cacheRoot,
+    `${options.release.id}.${archive.sha256.slice(0, 12)}.download`,
+  );
+  await mkdir(options.cacheRoot);
+  await writeFile(partial, Buffer.alloc(prefix));
+  let cancelled = false;
+  const download = await openRuntimeAssets({
+    ...options,
+    downloadUrl: 'https://runtime.example.invalid/fixture.tar.gz',
+    fetch: async (url, { headers }) => {
+      assert.equal(headers.range, `bytes=${prefix}-`);
+      return new Response(
+        new ReadableStream({
+          cancel() {
+            cancelled = true;
+          },
+        }),
+        {
+          status: 206,
+          headers: { 'content-range': `bytes ${prefix}-${archive.bytes - 1}/${archive.bytes}` },
+        },
+      );
+    },
+  });
+  await assert.rejects(download.done, (error) => error.cause?.code === 'Z_DATA_ERROR');
+  assert.equal(cancelled, true);
+  await assert.rejects(stat(partial), { code: 'ENOENT' });
+});
+
 test('a short saved download survives an offline lookup and resumes only on an explicit retry', async (t) => {
   const options = await fixture(t);
   const bytes = await readFile(options.archivePath);

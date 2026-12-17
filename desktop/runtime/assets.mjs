@@ -785,8 +785,9 @@ export async function resumableDownload(
   }
   async function* whole() {
     let file;
+    let response;
     try {
-      let response = await respond(start > 0);
+      response = await respond(start > 0);
       const resumed =
         response?.status === 206 &&
         response.headers.get('content-range') === `bytes ${start}-${bytes - 1}/${bytes}`;
@@ -795,7 +796,6 @@ export async function resumableDownload(
         response = await respond(false);
       }
       if (!response?.ok || !response.body || (response.status === 206 && !resumed)) {
-        await response?.body?.cancel();
         const reason = response?.ok ? 'returned invalid data' : 'failed';
         throw Object.assign(new Error(`The Nod download ${reason} (HTTP ${response?.status}).`), {
           status: response?.status,
@@ -815,15 +815,17 @@ export async function resumableDownload(
         yield chunk;
       }
     } catch (error) {
-      interrupted = true;
+      interrupted = !stream.destroyed;
+      await response?.body?.cancel().catch(() => {});
       throw error;
     } finally {
       await file?.close();
     }
   }
+  const stream = Readable.from(whole(), { objectMode: false });
   return {
     secondsLeft: (received) => estimate(Math.max(0, received - reused), bytes - received),
-    stream: Readable.from(whole(), { objectMode: false }),
+    stream,
     interrupted: () => interrupted || Boolean(signal?.aborted),
   };
 }
