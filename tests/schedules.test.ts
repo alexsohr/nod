@@ -3043,7 +3043,8 @@ test(
             prompt: paused.prompt,
           });
           assert.equal(replacement.statusCode, 200, replacement.body);
-          assert.equal(Boolean(replacement.json().needsInstruction), false);
+          assert.equal(replacement.json().needsInstruction, false);
+          assert.equal((await saved(incomplete.id)).needsInstruction, false);
           await deliver([stale]);
           const resumed = await runNow(await saved(incomplete.id));
           assert.equal(resumed.statusCode, 200, resumed.body);

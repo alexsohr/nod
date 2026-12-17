@@ -169,7 +169,7 @@ function useScheduleRunner(schedule: Schedule, activity: Activity[], onStart?: (
     }
   }
   const timing = [
-    ranOnce && !schedule.needsInstruction
+    ranOnce
       ? statusLabels[schedule.lastRun!.status]
       : !schedule.enabled
         ? 'Paused'
