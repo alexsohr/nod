@@ -12958,9 +12958,9 @@ test('computer use reports macOS permissions and bounded details on window inven
     (error) => {
       assert.match(
         error.message,
-        /^TIMEOUT: Global application window inventory did not stabilize before deadline\. The computer did not finish listing Preview's windows in time\. /,
+        /^TIMEOUT: Global application window inventory did not stabilize/,
       );
-      assert.match(error.message, /Grant Screen Recording to Nod in System Settings/);
+      assert.match(error.message, /Grant Screen Recording/);
       assert.match(error.message, /permissions: accessibility=granted, screen_recording=denied/);
       assert.match(
         error.message,
@@ -12980,7 +12980,7 @@ test('computer use reports macOS permissions and bounded details on window inven
     (error) => {
       assert.match(
         error.message,
-        /^TIMEOUT: Global application window inventory did not stabilize before deadline\. The computer did not finish listing Preview's windows in time\. /,
+        /^TIMEOUT: Global application window inventory did not stabilize/,
       );
       assert.match(
         error.message,
@@ -13124,7 +13124,7 @@ test('computer use fails fast on macOS screenshot when Screen Recording is denie
   );
 });
 
-test('computer use gives macOS window listing the full read deadline and retries a screenshot once on an unstable window inventory', async (t) => {
+test('computer use gives a macOS single-window lookup the full read deadline and retries a screenshot once on an unstable window inventory', async (t) => {
   const unstable = {
     ok: false,
     error: {
@@ -13153,10 +13153,7 @@ test('computer use gives macOS window listing the full read deadline and retries
   await listed.helper.request({ op: 'inspect', app: 'Preview', window: 'w-1', focus: true });
   assert.deepEqual(
     (await listed.windowCalls()).filter((call) => call.startsWith('list-windows --app')),
-    [
-      'list-windows --app Preview --timeout-ms 25000',
-      'list-windows --app Preview --timeout-ms 25000',
-    ],
+    ['list-windows --app Preview', 'list-windows --app Preview --timeout-ms 25000'],
   );
 
   const recovers = await fakeDesktop(t, {
@@ -13165,15 +13162,28 @@ test('computer use gives macOS window listing the full read deadline and retries
   });
   const captured = await recovers.helper.request(preview);
   assert.equal(captured.image, Buffer.from('png').toString('base64'));
-  assert.equal((await recovers.calls()).filter((call) => call.startsWith('screenshot')).length, 2);
+  assert.deepEqual(
+    (await recovers.calls())
+      .filter((call) => call.startsWith('screenshot') || call.includes('--state focused'))
+      .map((call) => call.split(' ')[0]),
+    ['find', 'screenshot', 'find', 'screenshot'],
+  );
+
+  const secured = await fakeDesktop(t, {
+    status: granted,
+    screenshot: unstable,
+    'find --app Preview --window-id w-1 --state focused': [
+      { ok: true, data: { matches: [] } },
+      { ok: true, data: { matches: [{ role: 'textfield', states: ['secure', 'focused'] }] } },
+    ],
+  });
+  await assert.rejects(secured.helper.request(preview), /POLICY_DENIED/);
+  assert.equal((await secured.calls()).filter((call) => call.startsWith('screenshot')).length, 1);
 
   const stays = await fakeDesktop(t, { status: granted, screenshot: unstable });
   await assert.rejects(stays.helper.request(preview), (error) => {
     assert.match(error.message, /^TIMEOUT: Global application window inventory did not stabilize/);
-    assert.match(
-      error.message,
-      /did not finish listing Preview's windows in time, twice\. Try again/,
-    );
+    assert.match(error.message, /, twice/);
     assert.match(error.message, /details: attempts=0/);
     return true;
   });

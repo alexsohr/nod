@@ -623,15 +623,24 @@ export function createComputerHelper({
       ...(state?.screen === 'denied' ? ['Screen Recording'] : []),
     ].join(' and ');
 
-  async function enrichInventoryTimeout(error, request) {
+  const inventoryAdvice = {
+    frontmost_window_ax_incomplete:
+      'The front window was still opening or not answering accessibility. Wait for it to finish loading, then try again.',
+    global_window_owner_churn:
+      'Windows kept opening or closing while they were listed. Try again once they settle.',
+    default:
+      "Try again in a moment. If it keeps happening, close apps that aren't needed: a busy or low-memory computer lists windows slowly.",
+  };
+
+  async function enrichInventoryTimeout(error) {
     if (!isInventoryTimeout(error)) return error;
     const state = await permissionStates();
     const missing = deniedPermissions(state);
     const advice = [
-      `The computer did not finish listing ${request?.app ? `${request.app}'s` : 'the app'} windows in time${error.retried ? ', twice' : ''}.`,
+      `The computer did not finish listing open windows in time${error.retried ? ', twice' : ''}.`,
       missing
         ? `Grant ${missing} to Nod in System Settings > Privacy & Security, then try again.`
-        : "Try again in a moment. If it keeps happening, close apps that aren't needed: a busy or low-memory computer lists windows slowly.",
+        : (inventoryAdvice[error.lastKind] ?? inventoryAdvice.default),
     ].join(' ');
     const notes = [];
     if (state)
@@ -729,11 +738,9 @@ export function createComputerHelper({
     return (await run(['list-windows']).catch(() => [])).find((item) => item.is_focused);
   }
 
-  const appWindows = (target) => run(['list-windows', '--app', appArg(target), ...deadline]);
-
   async function windowOf(target) {
     if (!target.window) return undefined;
-    const windows = await appWindows(target);
+    const windows = await run(['list-windows', '--app', appArg(target), ...deadline]);
     return windows.find((window) => window.id === target.window);
   }
 
@@ -1056,7 +1063,7 @@ export function createComputerHelper({
       ),
     }),
     windows: async (request) => ({
-      windows: (await appWindows(request))
+      windows: (await run(['list-windows', '--app', appArg(request)]))
         .filter((window) => window.pid === request.pid && window.accessible !== false)
         .map((window) => ({
           id: window.id,
@@ -1256,7 +1263,7 @@ export function createComputerHelper({
         ? shown(request, () => operation(request))
         : operation(request));
     } catch (error) {
-      throw await enrichInventoryTimeout(error, request);
+      throw await enrichInventoryTimeout(error);
     }
   }
 
