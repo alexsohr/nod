@@ -1550,13 +1550,14 @@ test('WhatsApp keeps a linked device through outages and stops after repeated 40
   const settle = async () => {
     for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
   };
-  const start = async (saved: Map<string, string>) => {
+  const start = async (saved: Map<string, string>, failSave = false) => {
     let events: EventEmitter;
     const transport = createWhatsAppLinkedTransport({
       store: {
         open: async () => ({
           get: async (slot) => saved.get(slot),
           set: async (entries) => {
+            if (failSave && saved.has('creds')) throw new Error('Device store full');
             for (const [slot, value] of Object.entries(entries))
               if (value === null) saved.delete(slot);
               else saved.set(slot, value);
@@ -1608,15 +1609,22 @@ test('WhatsApp keeps a linked device through outages and stops after repeated 40
   const afterScan = await scanned.transport.pairing!();
   assert.equal(await scanned.transport.cancelPairing!(afterScan.pairingId!), false);
   const linking = scanned.events;
-  linking.emit('connection.update', {
+  const restart = {
     connection: 'close',
     lastDisconnect: { error: { output: { statusCode: 515 } } },
-  });
+  };
+  linking.emit('connection.update', restart);
   await settle();
   assert.notEqual(scanned.events, linking);
   assert.equal((await scanned.transport.pairing!()).state, 'connecting');
   assert.equal(scanned.transport.channels[0].error, undefined);
   assert.equal(await scanned.transport.cancelPairing!(afterScan.pairingId!), false);
+  const second = scanned.events;
+  second.emit('connection.update', restart);
+  await settle();
+  assert.equal(scanned.events, second);
+  await fiveMinutes();
+  assert.notEqual(scanned.events, second);
   let connected = 0;
   scanned.transport.onInput!(() => connected++);
   scanned.events.emit('connection.update', { connection: 'open' });
@@ -1625,6 +1633,16 @@ test('WhatsApp keeps a linked device through outages and stops after repeated 40
   assert.notEqual((await scanned.transport.pairing!()).state, 'expired');
   assert.match(saved.get('creds') ?? '', /12025550102/);
   await scanned.transport.close();
+
+  const full = await start(new Map(), true);
+  const first = full.events;
+  first.emit('creds.update', { me: { id: '12025550102:1@s.whatsapp.net' } });
+  first.emit('connection.update', restart);
+  await settle();
+  await fiveMinutes();
+  assert.equal(full.events, first);
+  assert.equal((await full.transport.pairing!()).state, 'failed');
+  await full.transport.close();
 
   const linked = await start(saved);
   const original = linked.events;
