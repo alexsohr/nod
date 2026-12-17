@@ -4465,6 +4465,31 @@ export const approvalCases = inParts(
         },
       );
 
+      await inPart('an automatic pause expires a pending instruction change', async () => {
+        const schedule = await reminder();
+        await pool.query('UPDATE schedules SET authority=NULL WHERE id=$1 AND owner_id=$2', [
+          schedule.id,
+          ownerId,
+        ]);
+        const turn = await propose('schedule_update', {
+          id: schedule.id,
+          prompt: 'Read the synthetic report and summarize it in Nod.',
+        });
+        const [approval] = await approvalsFor(turn);
+        assert.equal(approval.status, 'pending');
+        await pool.query(`UPDATE ${bossSchema}.job SET start_after=now() WHERE id=$1`, [
+          schedule.jobId,
+        ]);
+        await waitFor(turn, 'cancelled');
+        assert.equal((await approvalsFor(turn))[0].status, 'expired');
+        const reply = await request('POST', '/api/messages', {
+          text: 'Yes',
+          replyToMessageId: approval.confirmation_message_id,
+          clientMessageId: randomUUID(),
+        });
+        assert.equal(reply.statusCode, 404, reply.body);
+      });
+
       await inPart(
         'direct schedule pause or deletion retires an outstanding chat confirmation',
         async () => {

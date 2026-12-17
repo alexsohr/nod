@@ -655,29 +655,13 @@ export function createSchedules(dependencies: ScheduleDependencies) {
       )
     ).rows[0];
     if (!watched) return;
-    if (needsInstruction(watched.authority)) {
-      job.signal.throwIfAborted();
-      const paused = await pool.query(
-        `UPDATE schedules SET ${recordSkip},enabled=false,job_id=NULL,next_run_at=NULL,revision=revision+1
-         WHERE id=$1 AND owner_id=$2 AND enabled AND job_id=$5 AND revision=$6 AND next_run_at=$3::text::timestamptz`,
-        [
-          job.data.scheduleId,
-          ownerId,
-          job.data.scheduledFor,
-          'instruction',
-          job.id,
-          job.data.revision,
-        ],
-      );
-      if (paused.rowCount) refresh();
-      return;
-    }
+    const recurring = watched.kind === 'recurring' && !needsInstruction(watched.authority);
     const marker =
-      watched.kind === 'recurring' && watched.watch?.length
+      recurring && watched.watch?.length
         ? await dependencies.watchState?.(watched.watch).catch(() => null)
         : null;
     job.signal.throwIfAborted();
-    if (watched.kind === 'recurring') await cancelWaitingRun(job.data.scheduleId);
+    if (recurring) await cancelWaitingRun(job.data.scheduleId);
     job.signal.throwIfAborted();
     const accepted = await transaction(async (client) => {
       const row = (
@@ -688,6 +672,16 @@ export function createSchedules(dependencies: ScheduleDependencies) {
       ).rows[0];
       if (!row || !current(row, job)) return false;
       job.signal.throwIfAborted();
+      if (needsInstruction(row.authority)) {
+        await client.query(
+          `UPDATE schedules SET ${recordSkip},enabled=false,job_id=NULL,next_run_at=NULL,revision=revision+1
+           WHERE id=$1 AND owner_id=$2`,
+          [row.id, ownerId, job.data.scheduledFor, 'instruction'],
+        );
+        await dependencies.retireScheduleConfirmations?.(client, row.id, true);
+        job.signal.throwIfAborted();
+        return true;
+      }
       const busy = await activeRun(client, row.id);
       if (row.kind === 'once' && busy) {
         await enqueue(client, row, new Date(now().getTime() + 60_000));
