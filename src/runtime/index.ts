@@ -1082,7 +1082,11 @@ export function createAgentRuntime(dependencies: {
             error: failure,
             ...(!signal.aborted ? { failure: classifyToolFailure(name, error, failure) } : {}),
           });
-          if (!signal.aborted && error instanceof ScheduledAppReadError) {
+          if (
+            !signal.aborted &&
+            error instanceof ScheduledAppReadError &&
+            (error.refused || context.scheduledRun)
+          ) {
             if (error.refused) scheduledReadFailure ??= failure;
             else appReadFailure ??= failure;
             throw new Error(
@@ -2058,7 +2062,13 @@ export function createAgentRuntime(dependencies: {
             modelIncomplete = undefined;
             contextExhausted = false;
           }
-          if (status === 'succeeded' && !stopped && !reported && !scheduleObserved) {
+          if (
+            status === 'succeeded' &&
+            !stopped &&
+            !reported &&
+            !scheduleObserved &&
+            !scheduleBlocked()
+          ) {
             if (!nudgeSucceeded) await deliverReply(undelivered);
             else {
               const retryText = finalText;
