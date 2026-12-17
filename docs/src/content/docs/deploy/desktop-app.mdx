@@ -191,7 +191,7 @@ App connections use Nod's connection service. The private installation identity 
 | Database                 | `%APPDATA%\nod\profiles\local\database` |
 | Private computer         | WSL distribution `nod-<profile>`        |
 
-Windows file permissions protect the profile folder. Uninstalling removes the app but keeps the profile and the distribution.
+Nod sets private access rules on the Windows profile folder each time it starts. If your account already owns the folder, Nod keeps that owner without requesting permission to change it. Uninstalling removes the app but keeps the profile and the distribution.
 
 </TabItem>
 <TabItem label="Linux (preview)" icon="linux">

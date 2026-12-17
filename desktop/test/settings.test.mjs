@@ -7118,6 +7118,21 @@ app.whenReady().then(async () => {
       ],
       windowsEnvironment(),
     );
+    await execute(
+      powershell,
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        `$ErrorActionPreference = 'Stop'
+$folder = Get-Item -LiteralPath $env:NOD_STORAGE_TEST_PROFILE
+$owner = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
+$acl = $folder.GetAccessControl()
+$acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($owner, 'TakeOwnership', 'Deny')))
+$folder.SetAccessControl($acl)`,
+      ],
+      { ...windowsEnvironment(), NOD_STORAGE_TEST_PROFILE: profile },
+    );
     await protectWindowsProfile(profile, engineRoot);
     const restarted = await run('read');
     assert.deepEqual(restarted, first);

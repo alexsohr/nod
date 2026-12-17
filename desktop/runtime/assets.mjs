@@ -740,7 +740,7 @@ export async function installRuntimeArchive({
   }).done;
 }
 
-export function timeLeft(span = 45_000) {
+function timeLeft(span = 45_000) {
   const samples = [];
   return (fetched, remaining) => {
     const now = Date.now();
@@ -761,6 +761,8 @@ export async function resumableDownload(
   const start = metadata?.isFile() && metadata.size < bytes ? metadata.size : 0;
   if (!start) await rm(path, { force: true });
   let interrupted = false;
+  let reused = 0;
+  const estimate = timeLeft();
   async function respond(ranged) {
     let response;
     for (let redirects = 0; redirects <= 3; redirects++) {
@@ -799,7 +801,10 @@ export async function resumableDownload(
           status: response?.status,
         });
       }
-      if (start && resumed) yield* createReadStream(path, { end: start - 1, signal });
+      if (start && resumed) {
+        reused = start;
+        yield* createReadStream(path, { end: start - 1, signal });
+      }
       for await (const chunk of response.body) {
         onData();
         if (save && !file) {
@@ -817,7 +822,7 @@ export async function resumableDownload(
     }
   }
   return {
-    start,
+    secondsLeft: (received) => estimate(Math.max(0, received - reused), bytes - received),
     stream: Readable.from(whole(), { objectMode: false }),
     interrupted: () => interrupted || Boolean(signal?.aborted),
   };
@@ -854,7 +859,6 @@ function downloadRuntime(release, options) {
     throw new Error('The Nod runtime download address is invalid.');
   const partial = `${root}.${release.archive.sha256.slice(0, 12)}.download`;
   const total = release.archive.bytes;
-  const estimate = timeLeft();
   let download;
   const assets = unpackRuntime(
     release,
@@ -879,11 +883,7 @@ function downloadRuntime(release, options) {
       failure: 'The Nod runtime download did not complete. Try again.',
       onStatus: (value) => {
         if (!download || !Number.isFinite(value.progress)) return onStatus(value);
-        const received = value.progress * total;
-        onStatus({
-          ...value,
-          secondsLeft: estimate(Math.max(0, received - download.start), total - received),
-        });
+        onStatus({ ...value, secondsLeft: download.secondsLeft(value.progress * total) });
       },
       onBytes: alive,
       finish: async (error) => {
