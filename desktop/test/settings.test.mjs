@@ -13150,10 +13150,15 @@ test('computer use gives a macOS single-window lookup the full read deadline and
     'list-windows': [{ ok: true, data: [{ id: 'w-1', pid: 7, title: 'Report.pdf' }] }],
   });
   await listed.helper.request({ op: 'windows', app: 'Preview', pid: 7 });
+  await listed.helper.request({ op: 'windows', app: 'Preview', pid: 7, read: true });
   await listed.helper.request({ op: 'inspect', app: 'Preview', window: 'w-1', focus: true });
   assert.deepEqual(
     (await listed.windowCalls()).filter((call) => call.startsWith('list-windows --app')),
-    ['list-windows --app Preview', 'list-windows --app Preview --timeout-ms 25000'],
+    [
+      'list-windows --app Preview',
+      'list-windows --app Preview --timeout-ms 25000',
+      'list-windows --app Preview --timeout-ms 25000',
+    ],
   );
 
   const recovers = await fakeDesktop(t, {
