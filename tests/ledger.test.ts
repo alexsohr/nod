@@ -608,7 +608,6 @@ test(
 
     try {
       await db.initializeDatabase();
-      await pool.query((await import('../src/server/preferences.ts')).createTimeZoneFunction);
       await createIntegrations(pool, {
         ownerId: owner,
         baseUrl: 'http://localhost:4310',
