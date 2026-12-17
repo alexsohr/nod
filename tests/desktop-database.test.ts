@@ -233,7 +233,7 @@ test(
         `-p ${new URL(initial.url).port}`,
         '-w',
       ],
-      { env: { ...process.env, LC_ALL: 'C' } },
+      { env: { ...process.env, LC_ALL: 'C' }, stdio: 'ignore' },
     );
     const previous = readFileSync(lock, 'utf8').split('\n')[0];
     restarted = await openDatabase({ dataRoot: alias, resourcesPath });
