@@ -3013,7 +3013,16 @@ test(
           const paused = await saved(incomplete.id);
           assert.equal(paused.enabled, false);
           assert.equal(paused.nextRun, null);
+          assert.equal(paused.needsInstruction, true);
+          assert.equal((await personal.getSchedule(incomplete.id)).needsInstruction, true);
           assert.equal((await runs(incomplete.id)).length, 0);
+          await deliver([stale]);
+          const skip = [{ at: stale.data.scheduledFor, reason: 'instruction' }];
+          assert.deepEqual(
+            (await db.pool.query('SELECT skipped FROM schedules WHERE id=$1', [incomplete.id]))
+              .rows[0].skipped,
+            skip,
+          );
           const resume = { id: incomplete.id, enabled: true };
           for (const check of [
             personal.prepareScheduleChange,
@@ -3031,11 +3040,21 @@ test(
           );
           const replacement = await request('PATCH', `/api/schedules/${incomplete.id}`, {
             enabled: true,
-            prompt: 'Read the synthetic report. Never send email.',
+            prompt: paused.prompt,
           });
           assert.equal(replacement.statusCode, 200, replacement.body);
+          assert.equal(Boolean(replacement.json().needsInstruction), false);
           await deliver([stale]);
-          assert.equal((await runNow(await saved(incomplete.id))).statusCode, 200);
+          const resumed = await runNow(await saved(incomplete.id));
+          assert.equal(resumed.statusCode, 200, resumed.body);
+          assert.deepEqual(
+            (
+              await db.pool.query('SELECT skipped FROM schedule_runs WHERE turn_id=$1', [
+                resumed.json().turnId,
+              ])
+            ).rows[0].skipped,
+            skip,
+          );
           await personal.initialize({ workers: false });
           assert.deepEqual(
             (await db.pool.query('SELECT authority FROM schedules WHERE id=$1', [schedule.id]))
@@ -3150,6 +3169,7 @@ test('scheduled controls reconcile pause and delete after a client timeout', asy
   let current: Schedule | null = schedule;
   const mutations: string[] = [];
   const attempts: string[] = [];
+  let savedInstruction: unknown;
   let mutationDelay = 650;
   let finishAfterAbort = false;
   let holdNextMutation = false;
@@ -3163,6 +3183,10 @@ test('scheduled controls reconcile pause and delete after a client timeout', asy
     }
     if (options.method === 'PATCH') {
       const body = JSON.parse(String(options.body));
+      if ('prompt' in body) {
+        savedInstruction = body;
+        return Response.json({ ...schedule, needsInstruction: false, revision: 2 });
+      }
       assert.deepEqual(
         body,
         'title' in body
@@ -3464,6 +3488,17 @@ test('scheduled controls reconcile pause and delete after a client timeout', asy
   assert.equal(title.value, 'My unsaved title');
   assert.ok(dom.window.document.querySelector('.schedule-editor-dialog'));
   assert.deepEqual(mutations, ['PATCH', 'DELETE', 'PATCH', 'DELETE', 'DELETE', 'PATCH', 'DELETE']);
+
+  schedule.enabled = false;
+  schedule.needsInstruction = true;
+  await act(async () => root.render(createElement(Controls)));
+  await click('button[aria-label="Edit schedule Delayed schedule"]');
+  await click('.schedule-editor-form [role="checkbox"]');
+  await click('.schedule-editor-form button[type="submit"]');
+  assert.deepEqual(savedInstruction, {
+    prompt: schedule.prompt,
+    expectedRevision: schedule.revision,
+  });
 });
 
 test('waiting scheduled runs open their pending question without starting another run (LAB-1215)', async (t) => {

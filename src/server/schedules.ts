@@ -44,6 +44,8 @@ import {
 
 const queue = 'scheduled-task';
 const skippedCountLimit = 100;
+const recordSkip = `skipped=(CASE WHEN jsonb_array_length(skipped)>=${skippedCountLimit} THEN skipped-0 ELSE skipped END)
+  ||jsonb_build_array(jsonb_build_object('at',$3::text,'reason',$4::text))`;
 const settleAfterWakeMs = 90_000;
 const runTurn = `JOIN LATERAL (
   SELECT u.* FROM turns u WHERE u.owner_id=r.owner_id AND (u.id=r.turn_id OR u.session_id=r.turn_id)
@@ -496,7 +498,7 @@ export function createSchedules(dependencies: ScheduleDependencies) {
     );
     const paused =
       (
-        await client.query<{ skipped: { at: string; reason: 'paused' }[] }>(
+        await client.query<{ skipped: { at: string; reason: 'paused' | 'instruction' }[] }>(
           `UPDATE schedules s SET skipped='[]'::jsonb FROM (SELECT skipped FROM schedules WHERE id=$1 AND owner_id=$2) old
            WHERE s.id=$1 AND s.owner_id=$2 RETURNING old.skipped`,
           [row.id, ownerId],
@@ -656,8 +658,16 @@ export function createSchedules(dependencies: ScheduleDependencies) {
     if (needsInstruction(watched.authority)) {
       job.signal.throwIfAborted();
       const paused = await pool.query(
-        'UPDATE schedules SET enabled=false,job_id=NULL,next_run_at=NULL,revision=revision+1 WHERE id=$1 AND owner_id=$2 AND enabled AND job_id=$3 AND revision=$4 AND next_run_at=$5',
-        [job.data.scheduleId, ownerId, job.id, job.data.revision, job.data.scheduledFor],
+        `UPDATE schedules SET ${recordSkip},enabled=false,job_id=NULL,next_run_at=NULL,revision=revision+1
+         WHERE id=$1 AND owner_id=$2 AND enabled AND job_id=$5 AND revision=$6 AND next_run_at=$3::text::timestamptz`,
+        [
+          job.data.scheduleId,
+          ownerId,
+          job.data.scheduledFor,
+          'instruction',
+          job.id,
+          job.data.revision,
+        ],
       );
       if (paused.rowCount) refresh();
       return;
@@ -709,12 +719,12 @@ export function createSchedules(dependencies: ScheduleDependencies) {
           )
         ).rows[0]?.modelFailed
       ) {
-        await client.query(
-          `UPDATE schedules SET skipped=(CASE WHEN jsonb_array_length(skipped)>=$4 THEN skipped-0 ELSE skipped END)
-             ||jsonb_build_array(jsonb_build_object('at',$3::text,'reason','paused'))
-           WHERE id=$1 AND owner_id=$2`,
-          [row.id, ownerId, row.nextRun!.toISOString(), skippedCountLimit],
-        );
+        await client.query(`UPDATE schedules SET ${recordSkip} WHERE id=$1 AND owner_id=$2`, [
+          row.id,
+          ownerId,
+          row.nextRun!.toISOString(),
+          'paused',
+        ]);
         return true;
       }
       const unchanged = marker ? `${row.revision}:${marker}` : null;
@@ -1083,6 +1093,7 @@ export function createSchedules(dependencies: ScheduleDependencies) {
       runAt: row.runAt?.toISOString() ?? null,
       timeZone: row.timeZone,
       enabled: row.enabled,
+      ...(needsInstruction(row.authority) ? { needsInstruction: true } : {}),
       revision: row.revision,
       nextRun: row.nextRun?.toISOString() ?? null,
       lastRun: (await history({ limit: 1, scheduleId: row.id }, false, connection)).runs[0] ?? null,
@@ -1162,6 +1173,7 @@ export function createSchedules(dependencies: ScheduleDependencies) {
       runAt: row.runAt?.toISOString() ?? null,
       timeZone: row.timeZone,
       enabled: row.enabled,
+      ...(needsInstruction(row.authority) ? { needsInstruction: true } : {}),
       revision: row.revision,
       nextRun: row.nextRun?.toISOString() ?? null,
       lastRun: lastRuns.get(row.id) ?? null,
@@ -1578,7 +1590,7 @@ export function createSchedules(dependencies: ScheduleDependencies) {
           `UPDATE schedules SET title=$3,prompt=$4,kind=$5,cron=$6,run_at=$7,time_zone=$8,
              enabled=$9,authority=$10::jsonb,
              baseline_observation=COALESCE($11::jsonb,baseline_observation),
-             watch=$12::jsonb,skipped=CASE WHEN $13 THEN '[]'::jsonb ELSE skipped END,
+             watch=$12::jsonb,skipped=CASE WHEN $13 THEN jsonb_path_query_array(skipped,'$[*] ? (@.reason == "instruction")') ELSE skipped END,
              revision=revision+1 WHERE id=$1 AND owner_id=$2 RETURNING ${columns}`,
           [
             id,

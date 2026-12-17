@@ -27,10 +27,12 @@ function lateness(run: ScheduleRunPresentation) {
 
 function skippedText(run: ScheduleRunPresentation) {
   const stopped = run.skipped.filter((skip) => skip.reason === 'stopped').length;
-  const paused = run.skipped.length - stopped;
+  const paused = run.skipped.filter((skip) => skip.reason === 'paused').length;
+  const incomplete = run.skipped.filter((skip) => skip.reason === 'instruction').length;
   return [
     stopped ? `${runs(stopped)} skipped while Nod was off or this computer was asleep.` : '',
     paused ? `${runs(paused)} skipped while the model was paused after failed requests.` : '',
+    incomplete ? `${runs(incomplete)} skipped because the saved instruction was incomplete.` : '',
   ]
     .filter(Boolean)
     .join(' ');
