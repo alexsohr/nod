@@ -333,8 +333,15 @@ export function createTrust(options: {
         throw new Error(
           `The trust check couldn't allow ${blocked}: only the owner's own chat message can set or replace a schedule's instruction. It didn't run and the owner wasn't asked. Nothing was sent or changed. The owner can change the instruction in chat.`,
         );
+      const failed = failure?.error as { message?: unknown; code?: unknown; status?: unknown };
+      const details = [
+        typeof failed?.code === 'string' && /^[\w-]{1,60}$/.test(failed.code)
+          ? failed.code
+          : undefined,
+        Number.isInteger(failed?.status) ? `HTTP ${failed.status}` : undefined,
+      ].filter(Boolean);
       const cause = failure
-        ? `The review failed: ${shorten(failure.error instanceof Error ? failure.error.message : String(failure.error), 400)}`
+        ? `The review failed: ${shorten(String(failed?.message ?? failure.error), 400)}${details.length ? ` (${details.join(', ')})` : ''}`
         : verdict === true
           ? `The review allowed it but named no source that can allow it${evaluated.reason ? ` (${evaluated.reason})` : ''}.`
           : 'The review gave no usable answer.';

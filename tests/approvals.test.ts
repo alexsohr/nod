@@ -2318,6 +2318,15 @@ test(
               },
               /The review failed: The action review model is unavailable\..*\(HTTP 429\)/,
             ],
+            [
+              () => {
+                throw Object.assign(
+                  new Error('The decision service could not complete the check.'),
+                  { code: 'decision_http', status: 503 },
+                );
+              },
+              /The review failed: The decision service could not complete the check\. \(decision_http, HTTP 503\)/,
+            ],
             [null, /The review gave no usable answer\./],
             [() => ({ run: true, source: 'schedule:9' }), /\(out_of_range\)/],
           ] as const) {
