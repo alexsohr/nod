@@ -375,6 +375,7 @@ export interface ThreadDependencies {
   connectedApps?: () => Promise<NonNullable<RuntimeContext['connectedApps']>>;
   localFiles?: boolean;
   computerUse?: boolean;
+  chromeBrowser?: boolean;
   mcpServers?: () => Promise<NonNullable<RuntimeContext['mcpServers']>>;
   memoryContext?: () => Promise<RuntimeContext['memory']>;
   recall?: (
@@ -396,6 +397,7 @@ export interface ThreadDependencies {
   settleTask?: (turn: TurnRef, result: string, finishMessageId?: string) => Promise<void>;
   taskLedger?: (threadId: string) => Promise<NonNullable<RuntimeContext['tasks']>>;
   startTurn?: (turn: TurnRef) => Promise<void>;
+  endTurn?: (turnId: string) => void;
   runTurn: (context: RuntimeContext) => Promise<RuntimeResult>;
   speech: Pick<SpeechService, 'synthesize'> & Partial<Pick<SpeechService, 'configured'>>;
   audioReplies?: () => Promise<SpeechReplyMode>;
@@ -2337,7 +2339,7 @@ async function loadTurnContext(turn: any, dependencies: ThreadDependencies) {
       [ownerId, turn.session_id, turn.id],
     ),
     pool.query(
-      'SELECT time_zone,locale,hour_cycle,notification_rule,rules,quiet_hours_enabled,quiet_start,quiet_end,computer_use FROM preferences WHERE owner_id=$1',
+      'SELECT time_zone,locale,hour_cycle,notification_rule,rules,quiet_hours_enabled,quiet_start,quiet_end,computer_use,chrome_browser FROM preferences WHERE owner_id=$1',
       [ownerId],
     ),
     dependencies.accountProfile?.().catch(() => undefined),
@@ -2445,6 +2447,11 @@ async function loadTurnContext(turn: any, dependencies: ThreadDependencies) {
         ? preference?.computer_use
           ? { computerUse: true }
           : { computerUseOff: true }
+        : {}),
+      ...(dependencies.chromeBrowser
+        ? preference?.chrome_browser
+          ? { chromeBrowser: true }
+          : { chromeBrowserOff: true }
         : {}),
       ...(mcpServers?.length ? { mcpServers } : {}),
       ...(bot ? { bot } : {}),
@@ -3839,6 +3846,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
     running.delete(turnId);
     runningFences.delete(turnId);
     streamedTurns.delete(turnId);
+    dependencies.endTurn?.(turnId);
   }
 }
 

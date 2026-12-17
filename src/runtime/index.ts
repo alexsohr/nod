@@ -260,6 +260,7 @@ const orderedTools = new Set([
   'apps',
   'files',
   'computer',
+  'chrome',
   'memory',
   'nod',
   'skills',
@@ -293,6 +294,7 @@ const delimitedTools = new Set([
   'apps',
   'files',
   'computer',
+  'chrome',
   'delegate',
   'browser',
   'browser_run',
@@ -998,6 +1000,7 @@ export function createAgentRuntime(dependencies: {
               result,
               name === 'apps' ||
                 name === 'computer' ||
+                name === 'chrome' ||
                 name === 'proactive_issue' ||
                 name === 'codemode' ||
                 name.startsWith('mcp__')
