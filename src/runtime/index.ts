@@ -572,6 +572,7 @@ export function createAgentRuntime(dependencies: {
     const isQuietScheduleSignal = (value: string) =>
       /^\s*`?NO_REPLY`?(?!@)(?:\b|$)/i.test(value) ||
       (value.trim().length <= 200 && /\bNO_REPLY\b(?!@)/i.test(value));
+    const isPlaceholder = (value: string) => !/[\p{L}\p{N}]/u.test(stripToolMarkup(value));
     const isQuietNudgeReply = (value: string) => {
       if (isQuietScheduleSignal(value)) return true;
       const trimmed = value.trim();
@@ -2015,7 +2016,7 @@ export function createAgentRuntime(dependencies: {
           try {
             await session!.prompt(
               instruct(
-                'You ended this scheduled run with plain text instead of calling send_message, so nothing was sent to the owner.\nIf this schedule asks for a delivery in every run (such as a briefing, digest, reminder or report) or found an alert, useful result or blocker the owner asked for, call send_message now with the complete message for the owner, or ask_user when blocked on a necessary question. Otherwise—when this is a watch, check-in or background action with nothing to send—reply with NO_REPLY and call no tools.',
+                'You ended this scheduled run with plain text instead of calling send_message, so nothing was sent to the owner.\nIf this schedule asks for a delivery in every run (such as a briefing, digest, reminder or report) or found an alert, useful result or blocker the owner asked for, call send_message now with the complete message for the owner, or ask_user when blocked on a necessary question. Otherwise—when this is a watch, check-in or background action with nothing to send—record the observation with nod schedule_record_observation if the schedule asks for one, then reply with NO_REPLY.',
               ),
               [],
               undefined,
@@ -2030,11 +2031,9 @@ export function createAgentRuntime(dependencies: {
             contextExhausted = false;
           }
           if (status === 'succeeded' && !stopped && !reported && !scheduleObserved) {
-            if (!nudgeSucceeded) await deliverReply(undelivered);
-            else {
-              const retryText = finalText;
-              if (retryText && !isQuietNudgeReply(retryText)) await deliverReply(retryText);
-            }
+            const text = nudgeSucceeded ? finalText : undelivered;
+            if (text && !isPlaceholder(text) && !(nudgeSucceeded && isQuietNudgeReply(text)))
+              await deliverReply(text);
           }
         }
       }
