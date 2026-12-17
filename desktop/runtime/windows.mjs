@@ -10,6 +10,7 @@ import {
   readFile,
   rename,
   rm,
+  rmdir,
   stat,
   statfs,
   writeFile,
@@ -407,7 +408,7 @@ async function prepareWindows(options, onComputerStart, progress) {
   };
   saved.initializing = !existing;
   const computerPath = existing
-    ? saved.computerPath
+    ? (saved.computerPath ?? controlRoot)
     : options.computerDirectory
       ? resolve(options.computerDirectory)
       : controlRoot;
@@ -437,8 +438,8 @@ async function prepareWindows(options, onComputerStart, progress) {
         await rm(join(controlRoot, name), { force: true });
     const archive = present ? placed : join(controlRoot, archiveName);
     const partial = present ? 0 : ((await stat(archive).catch(() => undefined))?.size ?? 0);
-    const elsewhere = !existing && options.computerDirectory;
-    if (elsewhere) await mkdir(computerPath, { recursive: true });
+    const elsewhere = computerPath !== controlRoot;
+    if (elsewhere && !existing) await mkdir(computerPath, { recursive: true });
     const free = async (path) => {
       const space = await (options.inspectDisk ?? statfs)(path);
       return {
@@ -449,17 +450,20 @@ async function prepareWindows(options, onComputerStart, progress) {
     const computer =
       manifest.guest.expandedBytes +
       manifest.images.reduce((bytes, image) => bytes + image.size, 0);
-    const staging =
-      manifest.guest.expandedBytes +
-      (present ? 0 : Math.max(0, manifest.guest.bytes - partial)) +
-      2 * 1024 ** 3;
+    const reserve = 2 * 1024 ** 3;
+    const downloadBytes = present ? 0 : Math.max(0, manifest.guest.bytes - partial);
     const sourceSpace = await free(controlRoot);
     const targetSpace = elsewhere ? await free(computerPath) : sourceSpace;
     const separateDrive = sourceSpace.device !== targetSpace.device;
-    if (
-      sourceSpace.bytes < staging + (separateDrive ? 0 : computer) ||
-      (separateDrive && targetSpace.bytes < computer + 2 * 1024 ** 3)
-    )
+    const extractOnTarget =
+      separateDrive && sourceSpace.bytes < reserve + downloadBytes + manifest.guest.expandedBytes;
+    const sourceNeeded =
+      reserve +
+      downloadBytes +
+      (extractOnTarget ? 0 : manifest.guest.expandedBytes) +
+      (separateDrive ? 0 : computer);
+    const targetNeeded = reserve + computer + (extractOnTarget ? manifest.guest.expandedBytes : 0);
+    if (sourceSpace.bytes < sourceNeeded || (separateDrive && targetSpace.bytes < targetNeeded))
       throw Object.assign(
         new Error(
           existing
@@ -468,8 +472,12 @@ async function prepareWindows(options, onComputerStart, progress) {
         ),
         existing ? {} : { code: 'NOD_COMPUTER_STORAGE_FULL' },
       );
-    const image = join(controlRoot, 'guest.tar');
+    const staging = extractOnTarget
+      ? await mkdtemp(join(computerPath, 'nod-extract-'))
+      : controlRoot;
+    const image = join(staging, 'guest.tar');
     try {
+      if (extractOnTarget) await protectWindowsProfile(staging, resourcesPath);
       if (!present) {
         if (!options.resolveDownloadUrl)
           throw new Error(
@@ -531,8 +539,15 @@ async function prepareWindows(options, onComputerStart, progress) {
       }
       saved.guest = manifest.guest.sha256;
       await save();
+    } catch (error) {
+      if (!existing && (error.wslCode === 'ERROR_DISK_FULL' || error.code === 'ENOSPC')) {
+        error.code = 'NOD_COMPUTER_STORAGE_FULL';
+        error.message = `Nod ran out of disk space. Free space or choose another drive for the private computer. ${error.message}`;
+      }
+      throw error;
     } finally {
       await rm(image, { force: true });
+      if (extractOnTarget) await rmdir(staging);
     }
     await rm(archive, { force: true });
   }

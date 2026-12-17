@@ -5268,6 +5268,7 @@ if (args[0] === '--import') {
   } else {
     state.registered = state.ready = [args[1]];
     state.imported = args[2];
+    state.importSource = args[3];
     writeFileSync(join(args[2], 'ext4.vhdx'), 'synthetic computer disk');
   }
 }
@@ -5392,7 +5393,7 @@ process.exit(code);
     await wsl({ ready: [distribution], registered: [distribution], broken: false });
     await assert.rejects(
       prepare(elsewhere, async (path) => ({
-        bavail: space,
+        bavail: path === dirname(configPath) ? space - expanded.length : space + expanded.length,
         bsize: 1,
         dev: path === dirname(configPath) ? 1 : 2,
       })),
@@ -5416,7 +5417,9 @@ process.exit(code);
     assert.equal((await saved()).initializing, false);
     await assert.rejects(stat(failedComputer), { code: 'ENOENT' });
     await assert.rejects(stat(kept), { code: 'ENOENT' });
-    const computer = JSON.parse(await readFile(statePath, 'utf8')).imported;
+    const { imported: computer, importSource } = JSON.parse(await readFile(statePath, 'utf8'));
+    assert.equal(dirname(dirname(importSource)), elsewhere);
+    await assert.rejects(stat(dirname(importSource)), { code: 'ENOENT' });
     assert.notEqual(computer, occupied);
     assert.equal(dirname(computer), elsewhere);
     assert.equal(
@@ -5435,6 +5438,22 @@ process.exit(code);
     assert.equal((await saved()).computerPath, computer);
     assert.equal(await readFile(join(computer, 'ext4.vhdx'), 'utf8'), 'synthetic computer disk');
     const original = await readFile(configPath, 'utf8');
+    await writeFile(configPath, JSON.stringify({ ...JSON.parse(original), guest: '1'.repeat(64) }));
+    await wsl({});
+    await assert.rejects(
+      prepare(undefined, async (path) => ({
+        bavail: path === computer ? 0 : 4 * space,
+        bsize: 1,
+        dev: path === computer ? 2 : 1,
+      })),
+      { step: 'assets' },
+    );
+    assert.equal(
+      (await wsl()).some((call) => call.startsWith('--distribution')),
+      false,
+    );
+    assert.equal((await saved()).computerPath, computer);
+    await writeFile(configPath, original);
     const { initializing, ...legacy } = JSON.parse(original);
     const replaced = [`--unregister ${distribution}`, `--import ${distribution}`];
     for (const scenario of [
@@ -5540,6 +5559,12 @@ process.exit(code);
       'synthetic existing computer',
     );
     await rm(configPath);
+    await wsl({ ready: [], registered: [], broken: 'ERROR_DISK_FULL' });
+    await assert.rejects(prepare(elsewhere), {
+      step: 'import',
+      wslCode: 'ERROR_DISK_FULL',
+      code: 'NOD_COMPUTER_STORAGE_FULL',
+    });
     let failedPath;
     for (const code of [
       'ERROR_FILE_EXISTS',
