@@ -517,7 +517,8 @@ export function createWhatsAppLinkedTransport(options: {
     current.ev.on('creds.update', (update) => {
       if (!active()) return;
       Object.assign(auth.creds, update);
-      if (update.advSecretKey && !auth.creds.me) state = { ...state, rescan: true };
+      if (auth.creds.me) clearTimeout(expiry);
+      else if (update.advSecretKey) state = { ...state, rescan: true };
       void save({ creds: JSON.stringify(auth.creds, BufferJSON.replacer) }).catch(() => {});
     });
     current.ev.on('messages.upsert', (event) => {
@@ -958,7 +959,11 @@ export function createWhatsAppLinkedTransport(options: {
       }
     },
     async cancelPairing(expected, restart = false) {
-      if (expected !== pairingId || state.state === 'connected' || (!restart && linkedAt))
+      if (
+        expected !== pairingId ||
+        state.state === 'connected' ||
+        (!restart && (linkedAt || auth?.creds.me))
+      )
         return false;
       await this.unlink!();
       return true;

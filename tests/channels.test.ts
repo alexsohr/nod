@@ -1567,7 +1567,11 @@ test('WhatsApp keeps a linked device through outages and stops after repeated 40
       },
       createSocket: () => {
         events = new EventEmitter();
-        return { ev: events, end: () => {} } as unknown as ReturnType<Factory>;
+        return {
+          ev: events,
+          end: () => {},
+          logout: async () => {},
+        } as unknown as ReturnType<Factory>;
       },
     });
     t.after(() => transport.close());
@@ -1601,6 +1605,8 @@ test('WhatsApp keeps a linked device through outages and stops after repeated 40
     me: { id: '12025550102:1@s.whatsapp.net', name: 'Fixture' },
   });
   scanned.events.emit('connection.update', { isNewLogin: true });
+  const afterScan = await scanned.transport.pairing!();
+  assert.equal(await scanned.transport.cancelPairing!(afterScan.pairingId!), false);
   const linking = scanned.events;
   linking.emit('connection.update', {
     connection: 'close',
@@ -1610,6 +1616,7 @@ test('WhatsApp keeps a linked device through outages and stops after repeated 40
   assert.notEqual(scanned.events, linking);
   assert.equal((await scanned.transport.pairing!()).state, 'connecting');
   assert.equal(scanned.transport.channels[0].error, undefined);
+  assert.equal(await scanned.transport.cancelPairing!(afterScan.pairingId!), false);
   let connected = 0;
   scanned.transport.onInput!(() => connected++);
   scanned.events.emit('connection.update', { connection: 'open' });
