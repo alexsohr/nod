@@ -572,7 +572,8 @@ export function createAgentRuntime(dependencies: {
     const isQuietScheduleSignal = (value: string) =>
       /^\s*`?NO_REPLY`?(?!@)(?:\b|$)/i.test(value) ||
       (value.trim().length <= 200 && /\bNO_REPLY\b(?!@)/i.test(value));
-    const isPlaceholder = (value: string) => !/[\p{L}\p{N}]/u.test(stripToolMarkup(value));
+    const isPlaceholder = (value: string) =>
+      Boolean(context.scheduledRun) && !/[\p{L}\p{N}]/u.test(stripToolMarkup(value));
     const isQuietNudgeReply = (value: string) => {
       if (isQuietScheduleSignal(value)) return true;
       const trimmed = value.trim();
@@ -616,6 +617,7 @@ export function createAgentRuntime(dependencies: {
       const sameTarget = !replyToMessageId || !lastReplyTo || replyToMessageId === lastReplyTo;
       if (
         (!trimmed && !visual) ||
+        (!visual && isPlaceholder(trimmed)) ||
         (sameTarget && restates(trimmed, lastReply) && (!visual || visual === lastPresentation))
       )
         return { delivered: false, presentation: outcome };
@@ -2031,9 +2033,9 @@ export function createAgentRuntime(dependencies: {
             contextExhausted = false;
           }
           if (status === 'succeeded' && !stopped && !reported && !scheduleObserved) {
-            const text = nudgeSucceeded ? finalText : undelivered;
-            if (text && !isPlaceholder(text) && !(nudgeSucceeded && isQuietNudgeReply(text)))
-              await deliverReply(text);
+            const retried = nudgeSucceeded && !(finalText && isPlaceholder(finalText));
+            const text = retried ? finalText : undelivered;
+            if (text && !(retried && isQuietNudgeReply(text))) await deliverReply(text);
           }
         }
       }
@@ -2075,7 +2077,11 @@ export function createAgentRuntime(dependencies: {
       )
         await deliverReply(lastNote);
       const result =
-        context.taskContext && finalText && !finalDelivered && finalText !== lastReply
+        context.taskContext &&
+        finalText &&
+        !finalDelivered &&
+        finalText !== lastReply &&
+        !isPlaceholder(finalText)
           ? finalText
           : undefined;
       const spokenReply = result || lastReply;
