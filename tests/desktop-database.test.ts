@@ -311,8 +311,11 @@ test(
     const ready = (port: number, started: number) =>
       `${unrelated.pid}\n${data}\n${started}\n${port}\n\n127.0.0.1\n0 0\nready   \n`;
     const current = ready(oldPort, Math.floor(Date.now() / 1000));
+    const startLog = join(root, 'database', 'postgres.log.start');
+    writeFileSync(startLog, 'unchanged');
     writeFileSync(lock, current);
     await assert.rejects(open(), { code: 'NOD_DATABASE_START_FAILED' });
+    assert.equal(readFileSync(startLog, 'utf8'), 'unchanged');
     assert.equal(readFileSync(lock, 'utf8'), current);
     for (const previous of [port, oldPort]) {
       writeFileSync(lock, ready(previous, 1));
