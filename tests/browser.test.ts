@@ -6368,10 +6368,16 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
           input.dispatchEvent(new dom.window.InputEvent('input', { bubbles: true }));
         });
         assert.deepEqual(received, [{ type: 'text', text: '你' }]);
-        screen.focus();
+        received.length = 0;
+        await act(async () => {
+          input.value += 'hello';
+          input.dispatchEvent(new dom.window.InputEvent('input', { bubbles: true, isComposing: true }));
+        });
+        assert.deepEqual(received, []);
         await press('mousedown', 0);
         await press('mouseup', 0);
         await click('touch', 50);
+        assert.deepEqual(received.map(item => item.text || item.event), ['hello', 'down', 'up']);
         assert.equal(input.value, '');
         received.length = 0;
         const primary = /Mac|iPhone|iPad/.test(navigator.platform) ? { metaKey: true } : { ctrlKey: true };
@@ -6590,6 +6596,15 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         });
         assert.deepEqual(received, [{ type: 'text', text: '你' }]);
         assert.equal(field.value, '');
+        received.length = 0;
+        await act(async () => {
+          for (const init of [
+            { key: 'Enter', keyCode: 229 }, { key: 'Enter', ctrlKey: true },
+            { key: 'ArrowLeft', metaKey: true }, { key: 'Enter', altKey: true },
+            { key: 'Backspace', isComposing: true }, { key: 'Backspace' },
+          ]) field.dispatchEvent(new KeyboardEvent('keydown', { ...init, bubbles: true, cancelable: true }));
+        });
+        assert.deepEqual(received, [{ type: 'key', key: 'Backspace' }]);
         copiedText = 'Stale selected text';
         let releaseClosedCopy;
         copyResponseGate = new Promise(resolve => { releaseClosedCopy = resolve; });
