@@ -5269,6 +5269,11 @@ if (args[0] === '--import') {
     state.registered = state.ready = [args[1]];
     state.imported = args[2];
     state.importSource = args[3];
+    if (state.blockCleanup) {
+      const { unlinkSync, mkdirSync } = require('node:fs');
+      unlinkSync(args[3]);
+      mkdirSync(args[3]);
+    }
     state.staging = JSON.parse(readFileSync(${JSON.stringify(join(profile, 'desktop-runtime', 'state.json'))}, 'utf8')).staging;
     writeFileSync(join(args[2], 'ext4.vhdx'), 'synthetic computer disk');
   }
@@ -5468,6 +5473,20 @@ process.exit(code);
     );
     assert.equal((await saved()).computerPath, computer);
     await writeFile(configPath, original);
+    await wsl({ ready: [], registered: [], blockCleanup: true });
+    await rm(configPath);
+    await assert.rejects(prepare(), { step: 'import' });
+    const imported = await saved();
+    assert.equal(imported.initializing, false);
+    const blocked = JSON.parse(await readFile(statePath, 'utf8')).importSource;
+    await rm(blocked, { recursive: true });
+    await wsl({ blockCleanup: false });
+    await assert.rejects(prepare(), { step: 'start', exitCode: 7 });
+    assert.equal((await saved()).computerPath, imported.computerPath);
+    assert.equal(
+      (await wsl()).some((call) => call.startsWith('--unregister')),
+      false,
+    );
     const { initializing, ...legacy } = JSON.parse(original);
     const replaced = [`--unregister ${distribution}`, `--import ${distribution}`];
     for (const scenario of [

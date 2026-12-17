@@ -554,6 +554,9 @@ async function prepareWindows(options, onComputerStart, progress) {
           { timeout: 900_000, input: createReadStream(image) },
         );
       }
+      saved.guest = manifest.guest.sha256;
+      await save();
+      await rm(archive, { force: true });
     } catch (error) {
       if (!existing && (error.wslCode === 'ERROR_DISK_FULL' || error.code === 'ENOSPC')) {
         error.code = 'NOD_COMPUTER_STORAGE_FULL';
@@ -564,9 +567,7 @@ async function prepareWindows(options, onComputerStart, progress) {
       if (extractOnTarget) await removeStaging(saved, distribution);
       else await rm(image, { force: true });
     }
-    saved.guest = manifest.guest.sha256;
-    await save();
-    await rm(archive, { force: true });
+    if (extractOnTarget) await save();
   }
   progress.step = 'start';
   status({ phase: 'starting', message: 'Starting your private computer…' });
