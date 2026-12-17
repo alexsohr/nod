@@ -3680,6 +3680,14 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       limited = true;
       const limit = await dependencies.spendingLimit?.().catch(() => null);
       await failAtLimit(turnId, limit?.monthlyUsd);
+    } else if (
+      error instanceof Error &&
+      'code' in error &&
+      error.code === 'owner_instruction_unavailable' &&
+      'notRun' in error &&
+      error.notRun === true
+    ) {
+      await failTurn(turnId, undefined, failureText(error), { expected: true });
     } else if (error instanceof ModelRequestError && error.failure?.kind === 'preparation_limit') {
       failure = 'preparation_limit';
       settledTurn = true;

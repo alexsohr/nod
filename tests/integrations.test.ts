@@ -14713,6 +14713,7 @@ test(
       assert.equal(await ledger.limitReached(), true);
       const fallback = await ledger.report();
       assert.equal(fallback.timeZone, 'UTC');
+      assert.equal(fallback.view.month.timeZone, 'UTC');
       assert.equal((await app.inject('/api/trust')).json().limit.reached, true);
       await pool.query("UPDATE preferences SET time_zone='Asia/Kathmandu' WHERE owner_id='owner'");
       assert.equal((await ledger.report()).timeZone, 'Asia/Kathmandu');

@@ -4427,11 +4427,11 @@ export const approvalCases = inParts(
             const failure = (await pool.query('SELECT error FROM turns WHERE id=$1', [turnId]))
               .rows[0];
             assert.match(failure.error, reason);
-            let notices: { text: string }[] = [];
+            let notices: { text: string; presentation: { type: string } | null }[] = [];
             for (let attempt = 0; attempt < 250 && !notices.length; attempt++) {
               notices = (
                 await pool.query(
-                  "SELECT text FROM messages WHERE turn_id=$1 AND role='assistant'",
+                  "SELECT text,presentation FROM messages WHERE turn_id=$1 AND role='assistant'",
                   [turnId],
                 )
               ).rows;
@@ -4440,6 +4440,7 @@ export const approvalCases = inParts(
             assert.equal(notices.length, 1);
             assert.ok(notices[0].text.includes(title));
             assert.match(notices[0].text, reason);
+            assert.notEqual(notices[0].presentation?.type, 'bug-report');
           }
           await pool.query('UPDATE schedules SET authority=$2 WHERE id=$1', [
             schedule.id,

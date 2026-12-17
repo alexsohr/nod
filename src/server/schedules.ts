@@ -239,11 +239,6 @@ function needsInstruction(authority: OwnerInstructions | null) {
   return authority?.requiresReplacement || !hasOwnerInstructions(authority);
 }
 
-function requireInstruction(authority: OwnerInstructions | null) {
-  if (needsInstruction(authority))
-    throw invalid('Edit this schedule and save a complete work instruction before you start it.');
-}
-
 function invalid(message: string) {
   return Object.assign(new Error(message), { statusCode: 400 });
 }
@@ -549,7 +544,6 @@ export function createSchedules(dependencies: ScheduleDependencies) {
       ).rows[0];
       if (previous) return previous;
       assertRevision(row, input.expectedRevision);
-      requireInstruction(row.authority);
       if (await activeRun(client, id))
         throw Object.assign(
           new Error('This schedule already has a run in progress or waiting for your answer.'),
@@ -1564,7 +1558,10 @@ export function createSchedules(dependencies: ScheduleDependencies) {
           : fresh
             ? mergeOwnerInstructions(previous.authority, fresh)
             : previous.authority;
-      if (input.enabled === true) requireInstruction(authorized);
+      if (input.enabled === true && needsInstruction(authorized))
+        throw invalid(
+          'Edit this schedule and save a complete work instruction before you start it.',
+        );
       await cancelPending(client, previous);
       const timingChanged = ['kind', 'cron', 'runAt', 'timeZone', 'enabled'].some(
         (key) => key in input,

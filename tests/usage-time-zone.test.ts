@@ -82,6 +82,7 @@ test('Usage uses the computer time zone for activity and opened logs', async (t)
     week: { things: 1, actions: 0, spentUsd: 0, planUsd: 0 },
     month: {
       start: '2026-11-01T00:00:00.000Z',
+      timeZone: 'UTC',
       days: 30,
       elapsedDays: 13,
       spentUsd: 0,
@@ -144,6 +145,9 @@ test('Usage uses the computer time zone for activity and opened logs', async (t)
   unmount = () => root.unmount();
   await act(async () => root.render(createElement(Usage)));
 
+  assert.ok(
+    dom.window.document.querySelector('.usage-overview')?.textContent?.includes('November'),
+  );
   const day = dom.window.document.querySelector('.vault-day h4');
   assert.equal(day?.textContent, formatDayLabel(at, local));
   assert.notEqual(day?.textContent, formatDayLabel(at, saved));
@@ -221,6 +225,7 @@ test(
       for (const now of ['2027-03-20T04:45:00Z', '2027-03-20T05:30:00Z']) {
         at = now;
         const { month } = await ledger.read();
+        assert.equal(month.timeZone, 'America/New_York');
         assert.equal(month.daily.length, 20, now);
         assert.equal(month.daily[19], 1, now);
         assert.equal(month.spentUsd, 1, now);

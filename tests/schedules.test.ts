@@ -3008,9 +3008,6 @@ test(
             validateOwnerInstructions(db.pool, ownerId, await incompleteEvidence()),
             /changes without source records/,
           );
-          const blocked = await runNow(await saved(incomplete.id));
-          assert.equal(blocked.statusCode, 400, blocked.body);
-          assert.equal((await saved(incomplete.id)).activeRun, null);
           const stale = await jobFor(incomplete.id);
           await deliver([stale]);
           const paused = await saved(incomplete.id);
