@@ -3382,16 +3382,31 @@ describe('native browser controls', { concurrency: 3 }, () => {
       const ids = ['a', 'b', 'c', 'd', 'e', 'f'];
       let oauthStep2User = '';
       let oauthCompleted = '';
+      let starts = 0;
+      let imageTimedOut = false;
       const directory = await mkdtemp(join(tmpdir(), 'nod-one-browser-native-'));
       const server = createHttpServer((request, response) => {
         const signedIn = /(?:^|; )account=owner(?:;|$)/.test(request.headers.cookie ?? '');
         response.setHeader('content-type', 'text/html');
+        if (request.url === '/redirect') {
+          starts++;
+          response.writeHead(302, { location: '/sign-in' });
+          return response.end();
+        }
+        if (request.url === '/slow-image') {
+          const timer = setTimeout(() => {
+            imageTimedOut = true;
+            response.end();
+          }, 5000);
+          response.once('close', () => clearTimeout(timer));
+          return;
+        }
         if (request.url === '/sign-in') {
           response.setHeader(
             'set-cookie',
             'account=owner; Path=/; Max-Age=3600; HttpOnly; Secure; SameSite=Lax',
           );
-          return response.end('<h1>Welcome</h1>');
+          return response.end('<h1>Welcome</h1><img src="/slow-image">');
         }
         if (request.url === '/login')
           return response.end(
@@ -3501,7 +3516,11 @@ describe('native browser controls', { concurrency: 3 }, () => {
         assert.fail('The browser did not reach the expected state.');
       };
       try {
-        await computer.act('a', { action: 'open', url: `${origin}/sign-in` });
+        const signIn = await computer.act('a', { action: 'open', url: `${origin}/redirect` });
+        assert.equal(signIn.url, `${origin}/sign-in`);
+        assert.match(signIn.text, /Welcome/);
+        assert.equal(imageTimedOut, false);
+        assert.equal(starts, 1);
         for (const id of ids) await computer.act(id, { action: 'open', url: `${origin}/${id}` });
         for (const id of ids) assert.match((await page(id)).text, new RegExp(`${id} signed in`));
         const opened = await browserPages();
@@ -6337,6 +6356,18 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
           { type: 'mouse', event: 'up', x: 0.5, y: 0.5, button: 'left' },
           { type: 'text', text: 'fixture' },
         ]);
+        received.length = 0;
+        await act(async () => {
+          input.value = 'fixtureni';
+          input.dispatchEvent(new dom.window.InputEvent('input', { bubbles: true, isComposing: true }));
+        });
+        assert.deepEqual(received, []);
+        await act(async () => {
+          input.value = 'fixture你';
+          input.dispatchEvent(new dom.window.CompositionEvent('compositionend', { bubbles: true, data: '你' }));
+          input.dispatchEvent(new dom.window.InputEvent('input', { bubbles: true }));
+        });
+        assert.deepEqual(received, [{ type: 'text', text: '你' }]);
         screen.focus();
         await press('mousedown', 0);
         await press('mouseup', 0);

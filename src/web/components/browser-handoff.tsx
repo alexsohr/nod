@@ -258,6 +258,7 @@ export function BrowserHandoff({
   }
 
   function typing(event: React.FormEvent<HTMLTextAreaElement>) {
+    if ((event.nativeEvent as InputEvent).isComposing) return;
     const field = event.currentTarget;
     const [line, ...rest] = field.value.split('\n');
     retype(line);
@@ -265,7 +266,7 @@ export function BrowserHandoff({
       queue({ type: 'key', key: 'Enter' });
       return forget();
     }
-    if (!(event.nativeEvent as InputEvent).isComposing && line.length > 64) forget();
+    if (line.length > 64) forget();
   }
 
   function typingKey(event: React.KeyboardEvent<HTMLTextAreaElement>) {
@@ -611,7 +612,7 @@ export function BrowserHandoff({
     };
     const erase = (event: InputEvent) => {
       const field = keyboard.current;
-      if (!field || event.target !== field || field.value) return;
+      if (!field || event.target !== field || field.value || event.isComposing) return;
       if (event.inputType.startsWith('delete')) queue({ type: 'key', key: 'Backspace' });
     };
     element.addEventListener('wheel', wheel, { passive: false });
@@ -749,6 +750,7 @@ export function BrowserHandoff({
             autoCorrect="off"
             spellCheck={false}
             onInput={typing}
+            onCompositionEnd={typing}
             onKeyDown={typingKey}
           />
         )}
