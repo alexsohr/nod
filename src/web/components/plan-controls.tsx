@@ -308,7 +308,7 @@ export function PauseSwitch({ schedule, change }: { schedule: Schedule; change: 
           void change.apply(
             { enabled: !schedule.enabled, expectedRevision: schedule.revision },
             pauseNote(schedule.enabled, schedule.title),
-            { enabled: schedule.enabled },
+            schedule.needsInstruction ? undefined : { enabled: schedule.enabled },
           )
         }
       />

@@ -3688,7 +3688,11 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       'notRun' in error &&
       error.notRun === true
     ) {
-      await failTurn(turnId, undefined, failureText(error), { expected: true });
+      const reason = failureText(error);
+      await failTurn(turnId, undefined, reason, {
+        expected: true,
+        cause: { reason, code: error.code },
+      });
     } else if (error instanceof ModelRequestError && error.failure?.kind === 'preparation_limit') {
       failure = 'preparation_limit';
       settledTurn = true;
