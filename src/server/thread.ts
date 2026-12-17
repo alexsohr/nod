@@ -514,6 +514,7 @@ export async function wakeThreadAt(client: PoolClient, at: Date) {
 }
 
 async function sendDrain(client: PoolClient | undefined, threadId: string, startAfter?: Date) {
+  if (!client && stopping) return;
   await boss.send(
     queue,
     { threadId },
