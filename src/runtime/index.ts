@@ -615,9 +615,10 @@ export function createAgentRuntime(dependencies: {
       const visual = presentation ? JSON.stringify(presentation) : '';
       const outcome: ReplyDelivery['presentation'] = presentation ? 'original' : 'none';
       const sameTarget = !replyToMessageId || !lastReplyTo || replyToMessageId === lastReplyTo;
+      if (trimmed && !visual && isPlaceholder(trimmed))
+        return { delivered: false, presentation: outcome, withheld: true };
       if (
         (!trimmed && !visual) ||
-        (!visual && isPlaceholder(trimmed)) ||
         (sameTarget && restates(trimmed, lastReply) && (!visual || visual === lastPresentation))
       )
         return { delivered: false, presentation: outcome };
@@ -940,13 +941,12 @@ export function createAgentRuntime(dependencies: {
           signal.throwIfAborted();
           if (scheduledReadFailure && name !== 'send_message') fallbackSucceeded = true;
           if (name === 'computer') learnComputerApps(params, output);
-          if (
-            reply?.intent === 'final' &&
-            (output as ReplyDelivery).delivered &&
-            revision === requestRevision
-          ) {
-            finalDelivered = true;
-            scheduleCompleted = reply.scheduleCompleted === true;
+          if (reply?.intent === 'final' && revision === requestRevision) {
+            if ((output as ReplyDelivery).delivered) {
+              finalDelivered = true;
+              scheduleCompleted = reply.scheduleCompleted === true;
+            } else if ((output as ReplyDelivery).withheld && reply.scheduleCompleted === true)
+              scheduleCompleted = true;
           }
           const taskAction =
             name === 'task' ? (params as { action?: unknown } | null)?.action : undefined;
@@ -2035,7 +2035,7 @@ export function createAgentRuntime(dependencies: {
           if (status === 'succeeded' && !stopped && !reported && !scheduleObserved) {
             const retried = nudgeSucceeded && !(finalText && isPlaceholder(finalText));
             const text = retried ? finalText : undelivered;
-            if (text && !(retried && isQuietNudgeReply(text))) await deliverReply(text);
+            if (text && !(nudgeSucceeded && isQuietNudgeReply(text))) await deliverReply(text);
           }
         }
       }
