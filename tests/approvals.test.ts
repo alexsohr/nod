@@ -6400,3 +6400,66 @@ test('scheduled instructions cannot authorize replacing a schedule instruction',
     'message',
   );
 });
+
+test('audit log records access denials and settings mutations without leaking secrets or query strings', async () => {
+  const { registerAuditLog } = await import('../src/server/audit-log.ts');
+  const entries: Array<import('../src/server/audit-log.ts').AuditEntry> = [];
+  const app = Fastify();
+  const key = randomBytes(32).toString('base64url');
+  registerAuditLog(app, (entry) => entries.push(entry));
+  registerLocalAccess(app, 4310, { key, origin: 'https://nod.example', bearer: true });
+  app.post('/api/apps/:slug/accounts/:connectionId/disconnect', async () => ({ ok: true }));
+  app.get('/api/vault/items', async () => ({ items: [] }));
+  app.post('/api/vault/items', async () => ({ ok: true }));
+  try {
+    const authHeaders = {
+      host: 'nod.example',
+      authorization: `Bearer ${key}`,
+      'x-forwarded-for': '203.0.113.10, 10.0.0.1',
+    };
+    const denied = await app.inject({
+      method: 'GET',
+      url: '/api/vault/items?token=synthetic-secret-value',
+      headers: { host: 'nod.example', 'x-forwarded-for': '198.51.100.7' },
+    });
+    assert.equal(denied.statusCode, 401);
+
+    const readOk = await app.inject({
+      method: 'GET',
+      url: '/api/vault/items',
+      headers: authHeaders,
+    });
+    assert.equal(readOk.statusCode, 200);
+
+    const disconnected = await app.inject({
+      method: 'POST',
+      url: '/api/apps/linear/accounts/11111111-1111-4111-8111-111111111111/disconnect?secret=nope',
+      headers: authHeaders,
+    });
+    assert.equal(disconnected.statusCode, 200);
+
+    const vaultWrite = await app.inject({
+      method: 'POST',
+      url: '/api/vault/items',
+      headers: authHeaders,
+    });
+    assert.equal(vaultWrite.statusCode, 200);
+
+    assert.equal(entries.length, 3);
+    assert.equal(entries[0]?.outcome, 'denied');
+    assert.equal(entries[0]?.status, 401);
+    assert.equal(entries[0]?.route, '/api/vault/items');
+    assert.equal(entries[0]?.forwardedFor, '198.51.100.7');
+    assert.equal(JSON.stringify(entries).includes('synthetic-secret-value'), false);
+    assert.equal(JSON.stringify(entries).includes(key), false);
+
+    assert.equal(entries[1]?.outcome, 'ok');
+    assert.equal(entries[1]?.route, '/api/apps/:slug/accounts/:connectionId/disconnect');
+    assert.equal(entries[1]?.forwardedFor, '203.0.113.10');
+
+    assert.equal(entries[2]?.outcome, 'ok');
+    assert.equal(entries[2]?.route, '/api/vault/items');
+  } finally {
+    await app.close();
+  }
+});

@@ -1,3 +1,17 @@
 {$NOD_PUBLIC_URL} {
+	log {
+		output stdout
+		format filter {
+			request>uri query {
+				replace code REDACTED
+				replace state REDACTED
+				replace token REDACTED
+				replace key REDACTED
+			}
+			request>headers>Authorization delete
+			request>headers>Cookie delete
+			resp_headers>Set-Cookie delete
+		}
+	}
 	reverse_proxy server:{$PORT}
 }
