@@ -594,7 +594,9 @@ function runSupervisedCommand(options: {
                 : '';
             return frame.reason === 'stop_timeout'
               ? unavailable('its command did not stop within 6 seconds after cancellation')
-              : notRun(`its supervisor rejected the command request (${frame.reason}${detail})`);
+              : (size ? unavailable : notRun)(
+                  `its supervisor rejected the command request (${frame.reason}${detail})`,
+                );
           } else if (
             frame.type === 'exit' &&
             Number.isInteger(frame.code) &&
