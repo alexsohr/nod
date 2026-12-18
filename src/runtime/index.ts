@@ -2031,8 +2031,8 @@ export function createAgentRuntime(dependencies: {
         !scheduleObserved
       ) {
         const undelivered = stripToolMarkup(finalText);
-        const quiet = !undelivered || isQuietScheduleSignal(undelivered);
-        if (!quiet || (!taskRecorded && !scheduledReadFailure)) {
+        const quietEnding = Boolean(undelivered) && isQuietScheduleSignal(undelivered);
+        if ((undelivered && !quietEnding) || (!taskRecorded && !scheduledReadFailure)) {
           finalText = '';
           answered = false;
           let nudgeSucceeded = false;
@@ -2051,15 +2051,14 @@ export function createAgentRuntime(dependencies: {
             if (stopped || signal.aborted) throw error;
             nudgeFailure = (dependencies.redactError ?? String)(
               error instanceof Error ? error.message : String(error),
-            );
+            ).slice(0, 1000);
             modelError = undefined;
             modelIncomplete = undefined;
             contextExhausted = false;
           }
           if (status === 'succeeded' && !stopped && !reported && !scheduleObserved) {
             const text = (nudgeSucceeded && stripToolMarkup(finalText)) || undelivered;
-            const declined =
-              text && (nudgeSucceeded ? isQuietNudgeReply(text) : isQuietScheduleSignal(text));
+            const declined = quietEnding || (nudgeSucceeded && text && isQuietNudgeReply(text));
             if (!declined && !(text && (await deliverReply(text)).delivered) && !lastReply)
               silentSchedule = !taskRecorded;
           }

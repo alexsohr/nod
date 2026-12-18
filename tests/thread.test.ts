@@ -4574,6 +4574,11 @@ test(
                 await db.pool.query('UPDATE turns SET outside_action_at=now() WHERE id=$1', [
                   context.turnId,
                 ]);
+              if (context.prompt === 'silent-brief-fixture after task')
+                await db.pool.query(
+                  "INSERT INTO tasks(id,owner_id,turn_id,title,done_when,now_text) VALUES($1,$2,$3,'Synthetic brief task','Synthetic result','Working')",
+                  [randomUUID(), ownerId, context.turnId],
+                );
               return scheduleRuntime.runTurn(context);
             }
             if (context.prompt === 'transient-schedule-retry-fixture') {
@@ -4713,10 +4718,16 @@ test(
             'Silent brief after action',
             'silent-brief-fixture after action',
           );
+          const silentAfterTask = await enqueueScheduled(
+            'Silent brief after task',
+            'silent-brief-fixture after task',
+          );
           await waitFor(settled(silent.turnId));
           await waitFor(settled(silentAfterAction.turnId));
+          await waitFor(settled(silentAfterTask.turnId));
           assert.equal(await turnStatus(silent.turnId), 'failed');
           assert.equal(await turnStatus(silentAfterAction.turnId), 'succeeded');
+          assert.equal(await turnStatus(silentAfterTask.turnId), 'succeeded');
           const silentMessages = async (turnId: string) =>
             (
               await db.pool.query(
@@ -4734,6 +4745,7 @@ test(
             /finished without sending a message/,
           );
           assert.deepEqual(await silentMessages(silentAfterAction.turnId), []);
+          assert.deepEqual(await silentMessages(silentAfterTask.turnId), []);
           await waitFor(() =>
             analyticsEvents.some(
               (event) =>

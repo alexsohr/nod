@@ -4467,6 +4467,23 @@ test('scheduled runs never drop substantive plain text and keep conditional watc
   assert.equal(quietBrief.prompts, 2);
   assert.equal(quietBrief.result.status, 'succeeded');
   assert.deepEqual(quietBrief.replies, ['Synthetic morning brief: one meeting at 10.']);
+  for (const declined of ['Nothing new.', 'All clear.', 'No new emails matched.']) {
+    const quietWatch = await silentEnding('NO_REPLY', async (_tools, emit) => end(emit, declined));
+    assert.equal(quietWatch.prompts, 2);
+    assert.deepEqual(quietWatch.replies, []);
+    assert.equal(quietWatch.result.status, 'succeeded');
+  }
+  const quietFailedFollowUp = await silentEnding('NO_REPLY', async (_tools, emit) => {
+    emit({ type: 'message_start' });
+    emit({
+      type: 'error',
+      message: '429 Too Many Requests',
+      failure: { kind: 'rate_limited', status: 429 },
+    });
+  });
+  assert.equal(quietFailedFollowUp.prompts, 2);
+  assert.deepEqual(quietFailedFollowUp.replies, []);
+  assert.equal(quietFailedFollowUp.result.status, 'succeeded');
   const markup =
     '<invoke name="send_message"><parameter name="text">Synthetic brief</parameter></invoke>';
   for (const ending of [markup, '\u200b']) {
