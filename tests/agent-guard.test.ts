@@ -4431,10 +4431,82 @@ test('scheduled runs never drop substantive plain text and keep conditional watc
   assert.deepEqual(silentToolCheck.replies, []);
   assert.equal(silentToolCheck.result.status, 'failed');
   assert.match(String(silentToolCheck.result.error), /finished without sending a message/);
+  assert.equal(silentToolCheck.result.failure, 'no_message');
   const silentConfirmedQuiet = await silentBrief('NO_REPLY');
   assert.equal(silentConfirmedQuiet.prompts, 2);
   assert.deepEqual(silentConfirmedQuiet.replies, []);
   assert.equal(silentConfirmedQuiet.result.status, 'succeeded');
+
+  const silentEnding = async (
+    first: string,
+    followUp: (tools: Map<string, AgentTool>, emit: (event: AgentEvent) => void) => Promise<void>,
+    overrides: Partial<RuntimeContext> = {},
+  ) => {
+    let prompts = 0;
+    const run = await fixture(
+      async (tools, emit) => {
+        prompts++;
+        if (prompts > 1) return followUp(tools, emit);
+        emit({ type: 'message_start' });
+        emit({ type: 'final', text: first });
+        emit({ type: 'message_end', status: 'succeeded' });
+      },
+      { background: true, scheduledRun: true, ...overrides },
+    );
+    return { prompts, ...run };
+  };
+  const end = (emit: (event: AgentEvent) => void, text: string) => {
+    emit({ type: 'message_start' });
+    emit({ type: 'final', text });
+    emit({ type: 'message_end', status: 'succeeded' });
+  };
+  const quietBrief = await silentEnding('NO_REPLY', async (tools, emit) => {
+    await call(tools, 'send_message', { text: 'Synthetic morning brief: one meeting at 10.' });
+    end(emit, '');
+  });
+  assert.equal(quietBrief.prompts, 2);
+  assert.equal(quietBrief.result.status, 'succeeded');
+  assert.deepEqual(quietBrief.replies, ['Synthetic morning brief: one meeting at 10.']);
+  const markup =
+    '<invoke name="send_message"><parameter name="text">Synthetic brief</parameter></invoke>';
+  for (const ending of [markup, '\u200b']) {
+    const unsent = await silentEnding(ending, async (_tools, emit) => end(emit, ending));
+    assert.equal(unsent.prompts, 2);
+    assert.deepEqual(unsent.replies, []);
+    assert.equal(unsent.result.status, 'failed');
+    assert.equal(unsent.result.failure, 'no_message');
+  }
+  const failedFollowUp = await silentEnding('', async (_tools, emit) => {
+    emit({ type: 'message_start' });
+    emit({
+      type: 'error',
+      message: '429 Too Many Requests',
+      failure: { kind: 'rate_limited', status: 429 },
+    });
+  });
+  assert.equal(failedFollowUp.prompts, 2);
+  assert.deepEqual(failedFollowUp.replies, []);
+  assert.equal(failedFollowUp.result.status, 'failed');
+  assert.equal(failedFollowUp.result.failure, 'no_message');
+  assert.match(String(failedFollowUp.result.error), /429/);
+  const sharedFollowUp = await silentEnding(
+    '',
+    async (tools, emit) => {
+      await call(tools, 'share_file', { path: 'synthetic-brief.md' });
+      end(emit, '');
+    },
+    {
+      publish: async () => ({
+        id: randomUUID(),
+        name: 'synthetic-brief.md',
+        mimeType: 'text/markdown',
+        size: 32,
+        url: '/api/artifacts/synthetic-brief',
+      }),
+    },
+  );
+  assert.equal(sharedFollowUp.prompts, 2);
+  assert.equal(sharedFollowUp.result.status, 'succeeded');
 
   let refusedPrompts = 0;
   const refused = await fixture(
@@ -4491,7 +4563,7 @@ test('scheduled runs never drop substantive plain text and keep conditional watc
     },
     { background: true, scheduledRun: true },
   );
-  assert.equal(quietPrompts, 1);
+  assert.equal(quietPrompts, 2);
   assert.deepEqual(quiet.replies, []);
   assert.equal(quiet.result.status, 'succeeded');
 
@@ -4505,7 +4577,7 @@ test('scheduled runs never drop substantive plain text and keep conditional watc
     },
     { background: true, scheduledRun: true },
   );
-  assert.equal(lowercaseQuietPrompts, 1);
+  assert.equal(lowercaseQuietPrompts, 2);
   assert.deepEqual(lowercaseQuiet.replies, []);
 
   const senderText = 'Synthetic storage alert from no_reply@example.test: free space by Friday.';

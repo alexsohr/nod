@@ -2020,6 +2020,7 @@ export function createAgentRuntime(dependencies: {
       );
       await settlePrompt();
       let silentSchedule = false;
+      let nudgeFailure: string | undefined;
       if (
         context.scheduledRun &&
         !context.proactivity &&
@@ -2029,16 +2030,16 @@ export function createAgentRuntime(dependencies: {
         !reported &&
         !scheduleObserved
       ) {
-        const undelivered = finalText;
-        const empty = !undelivered.trim();
-        if (empty ? !taskRecorded && !scheduledReadFailure : !isQuietScheduleSignal(undelivered)) {
+        const undelivered = stripToolMarkup(finalText);
+        const quiet = !undelivered || isQuietScheduleSignal(undelivered);
+        if (!quiet || (!taskRecorded && !scheduledReadFailure)) {
           finalText = '';
           answered = false;
           let nudgeSucceeded = false;
           try {
             await session!.prompt(
               instruct(
-                'You ended this scheduled run without calling send_message, so nothing was sent to the owner.\nIf this schedule asks for a delivery in every run (such as a briefing, digest, reminder or report) or found an alert, useful result or blocker the owner asked for, call send_message now with the complete message for the owner, or ask_user when blocked on a necessary question. Otherwise—when this is a watch, check-in or background action with nothing to send—reply with NO_REPLY and call no tools.',
+                'You ended this scheduled run without calling send_message, so nothing was sent to the owner.\nIf this schedule asks for a delivery in every run (such as a briefing, digest, reminder or report) or found an alert, useful result or blocker the owner asked for, call send_message now with the complete message for the owner, or ask_user when blocked on a necessary question. Otherwise—when this is a watch, check-in or background action with nothing to send—reply with NO_REPLY and call no tools. Do not repeat any action you already took in this run.',
               ),
               [],
               undefined,
@@ -2047,15 +2048,20 @@ export function createAgentRuntime(dependencies: {
             await settlePrompt();
             nudgeSucceeded = true;
           } catch (error) {
-            if (stopped || signal.aborted || empty) throw error;
+            if (stopped || signal.aborted) throw error;
+            nudgeFailure = (dependencies.redactError ?? String)(
+              error instanceof Error ? error.message : String(error),
+            );
             modelError = undefined;
             modelIncomplete = undefined;
             contextExhausted = false;
           }
           if (status === 'succeeded' && !stopped && !reported && !scheduleObserved) {
-            const text = (nudgeSucceeded && finalText.trim()) || undelivered.trim();
-            if (!text) silentSchedule = !taskRecorded;
-            else if (!nudgeSucceeded || !isQuietNudgeReply(text)) await deliverReply(text);
+            const text = (nudgeSucceeded && stripToolMarkup(finalText)) || undelivered;
+            const declined =
+              text && (nudgeSucceeded ? isQuietNudgeReply(text) : isQuietScheduleSignal(text));
+            if (!declined && !(text && (await deliverReply(text)).delivered) && !lastReply)
+              silentSchedule = !taskRecorded;
           }
         }
       }
@@ -2114,8 +2120,9 @@ export function createAgentRuntime(dependencies: {
       if (status === 'succeeded' && silentSchedule)
         return {
           status: 'failed',
-          error:
-            'This run finished without sending a message: the model ended without one, even after Nod asked it again.',
+          error: nudgeFailure
+            ? `This run finished without sending a message: the model ended without one, and asking it again failed: ${nudgeFailure}`
+            : 'This run finished without sending a message: the model ended without one, even after Nod asked it again.',
           failure: 'no_message',
         };
       if (!compactedDuringTurn) preparedMemory?.commit();

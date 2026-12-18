@@ -1914,6 +1914,7 @@ async function tookOutsideAction(turnId: string, threadId: string) {
          WHERE x.outside_action_at IS NOT NULL
            OR EXISTS (SELECT 1 FROM approvals a WHERE a.owner_id=$2 AND c.id IN (a.turn_id,a.execution_turn_id)
              AND a.status IN ('executing','uncertain','completed'))
+           OR EXISTS (SELECT 1 FROM tasks t WHERE t.owner_id=$2 AND t.turn_id=c.id)
          LIMIT 1`,
         [turnId, ownerId, threadId],
       )
