@@ -878,6 +878,78 @@ test('workspace command failures keep supervisor reasons, transport stderr and g
   }
 });
 
+test('workspace command failures before the supervisor starts never write the request', async () => {
+  const run = (frames: string[], timeoutMs?: number) => {
+    let written = '';
+    const result = runWorkspaceCommand({
+      container: 'nod-workspace-fixture',
+      threadId: 'fixture',
+      args: ['true'],
+      timeoutMs,
+      transportGraceMs: 0,
+      spawn: () => {
+        const child = new EventEmitter() as ReturnType<WorkspaceCommandLauncher>;
+        child.stdin = new PassThrough() as never;
+        child.stdin!.on('data', (chunk: Buffer) => {
+          written += chunk.toString();
+        });
+        child.stdout = new PassThrough() as never;
+        child.stderr = new PassThrough() as never;
+        child.kill = () => true;
+        if (frames.length)
+          setImmediate(() => {
+            for (const frame of frames) child.stdout!.emit('data', `${frame}\n`);
+            child.emit('close', 1);
+          });
+        return child;
+      },
+    });
+    return { result, written: () => written };
+  };
+
+  await assert.rejects(
+    runWorkspaceCommand({
+      container: 'nod-workspace-fixture',
+      threadId: 'fixture',
+      args: ['true'],
+      spawn: () => {
+        throw new Error('spawn docker ENOENT');
+      },
+    }),
+    {
+      uncertain: false,
+      message:
+        'The workspace command did not run: Docker could not be started (spawn docker ENOENT).',
+    },
+  );
+
+  const silent = run([], 1);
+  await assert.rejects(silent.result, {
+    uncertain: false,
+    message: 'The workspace command did not run: its supervisor did not start in time.',
+  });
+  assert.equal(silent.written(), '');
+
+  const notReady = run([JSON.stringify({ type: 'exit', code: 0, reason: null })]);
+  await assert.rejects(notReady.result, {
+    uncertain: false,
+    message: 'The workspace command did not run: its supervisor sent an invalid response.',
+  });
+  assert.equal(notReady.written(), '');
+
+  const afterOutput = run([
+    '{"type":"ready"}',
+    JSON.stringify({ type: 'stdout', data: Buffer.from('partial').toString('base64') }),
+    JSON.stringify({ type: 'error', reason: 'invalid_request' }),
+  ]);
+  await assert.rejects(afterOutput.result, {
+    uncertain: true,
+    message:
+      'The workspace command did not stop safely: its supervisor rejected the command request (invalid_request).',
+  });
+  assert.notEqual(afterOutput.written(), '');
+});
+
 test('workspace command supervisor handles large requests and early cancellation cleanly', async () => {
   const f = await local();
   try {
@@ -3712,6 +3784,7 @@ test('docker workspace polls through transient daemon or container restarts with
     ].map((stop) => ({ initial: 'write EOF\n', stop, withReady: true, stopStarts: false })),
   ] as { initial: string; stop: string; withReady: boolean; stopStarts?: boolean }[]) {
     let spawns = 0;
+    let readyCalls = 0;
     const fakeSpawn: WorkspaceCommandLauncher = () => {
       const attempt = ++spawns;
       const child = new EventEmitter() as ReturnType<WorkspaceCommandLauncher>;
@@ -3738,7 +3811,11 @@ test('docker workspace polls through transient daemon or container restarts with
       container: 'nod-workspace-daemon-drop',
       workspaceRoot: '/workspace',
       spawn: fakeSpawn,
-      ready: failure.withReady ? async () => {} : undefined,
+      ready: failure.withReady
+        ? async () => {
+            readyCalls++;
+          }
+        : undefined,
       recoveryTimeoutMs: 500,
       recoveryIntervalMs: 10,
     });
@@ -3759,6 +3836,7 @@ test('docker workspace polls through transient daemon or container restarts with
     });
     assert.equal(result.exitCode, 0);
     assert.equal(out, 'recovered\n');
+    assert.equal(readyCalls, failure.withReady ? spawns : 0);
   }
 
   let fencedSpawns = 0;
