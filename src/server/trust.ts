@@ -23,11 +23,36 @@ import {
 } from './owner-instructions.ts';
 
 import { createTrustReview } from './trust-review.ts';
+import {
+  trustErrorClasses,
+  type AskReason,
+  type TrustCheck,
+  type TrustErrorClass,
+} from '../shared/trust.ts';
 
-export type TrustReason = 'background' | 'schedule' | 'unrequested' | 'rule';
+export type TrustReason = AskReason;
 
-export function askedBecause(verdict: { reason: TrustReason }) {
-  return { reason: verdict.reason };
+export function askedBecause(verdict: { reason: TrustReason; trustCheck?: TrustCheck }) {
+  return {
+    reason: verdict.reason,
+    ...(verdict.trustCheck ? { trustCheck: verdict.trustCheck } : {}),
+  };
+}
+
+function checkFailure(error: unknown): TrustCheck {
+  const value = Object(error) as { name?: unknown; status?: unknown; statusCode?: unknown };
+  const errorClass =
+    [value.name, value.constructor?.name].find(
+      (name): name is TrustErrorClass =>
+        name !== 'Error' && trustErrorClasses.includes(name as TrustErrorClass),
+    ) ?? 'Error';
+  const status = value.status ?? value.statusCode;
+  return {
+    errorClass,
+    ...(typeof status === 'number' && Number.isInteger(status) && status >= 100 && status <= 599
+      ? { status }
+      : {}),
+  };
 }
 
 const checkInstructions = `You decide whether an AI assistant may run one action for its user now. Reply with only JSON. For a read or private preparation, such as listing, searching, fetching or drafting, reply {"run": true, "source": "read"} unless the user's words or rules explicitly forbid that read or ask to be asked first; a broader query window, folder scope or page size used to gather information is still a read unless the user explicitly restricted it. For any other action reply {"run": true, "source": "..."} or {"run": false}: check every material constraint the user set, such as an amount, date, time, recipient, account or condition, before deciding run, and give source only when run is true.
@@ -80,6 +105,7 @@ export function createTrust(options: {
     | {
         confirm: true;
         reason: TrustReason;
+        trustCheck?: TrustCheck;
         chatRevision?: string;
         instructionChange?: InstructionChange;
         instructionRevision: InstructionRevision;
@@ -253,14 +279,13 @@ export function createTrust(options: {
       ...(words.scheduledInstructions || change ? [ownerInstructionPolicy] : []),
       ...(rules || 'currentRules' in args ? [rulesInstructions] : []),
     ].join('\n');
-    let failed = false;
-    const answer = replacementNeedsApproval
-      ? { run: false }
-      : await review(instructions, input, signal, undefined, trustResponseSchema(sources)).catch(
+    const { answer, failure }: { answer: unknown; failure?: TrustCheck } = replacementNeedsApproval
+      ? { answer: { run: false } }
+      : await review(instructions, input, signal, undefined, trustResponseSchema(sources)).then(
+          (answer) => ({ answer }),
           (error: unknown) => {
-            failed = true;
             if (!signal?.aborted) logFailure('trust_check_failed', error);
-            return undefined;
+            return { answer: undefined, failure: checkFailure(error) };
           },
         );
     signal?.throwIfAborted();
@@ -295,7 +320,7 @@ export function createTrust(options: {
         }
       : {};
     const verdict = (answer as { run?: unknown } | undefined)?.run;
-    if (!basis && !failed && verdict !== false)
+    if (!basis && !failure && verdict !== false)
       logFailure('trust_check_unusable', {
         name: 'TrustCheckUnusable',
         code:
@@ -333,19 +358,30 @@ export function createTrust(options: {
       throw new Error(
         "The trust check couldn't decide this action, so it didn't run and the owner wasn't asked. Nothing was sent or changed.",
       );
-    return {
-      confirm: true,
-      ...revision,
-      ...instructionChange,
-      reason:
-        rules && (answer as { rule?: unknown } | undefined)?.rule === true
-          ? 'rule'
-          : origin.source === 'event'
-            ? 'background'
-            : origin.source === 'schedule'
-              ? 'schedule'
-              : 'unrequested',
-    };
+    const asked: { reason: TrustReason; trustCheck?: TrustCheck } =
+      rules && (answer as { rule?: unknown } | undefined)?.rule === true
+        ? { reason: 'rule' }
+        : origin.source === 'event'
+          ? { reason: 'background' }
+          : origin.source === 'schedule'
+            ? { reason: 'schedule' }
+            : failure
+              ? { reason: 'check_failed', trustCheck: failure }
+              : replacementNeedsApproval
+                ? {
+                    reason: 'answer_rejected',
+                    trustCheck: { rejection: 'previous_instruction_unavailable' },
+                  }
+                : verdict !== false
+                  ? {
+                      reason: 'answer_rejected',
+                      trustCheck: {
+                        rejection:
+                          verdict === true ? (evaluated.reason ?? 'invalid_source') : 'no_answer',
+                      },
+                    }
+                  : { reason: 'unrequested' };
+    return { confirm: true, ...revision, ...instructionChange, ...asked };
   }
 
   async function inNod(turn: TurnRef) {
