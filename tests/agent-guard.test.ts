@@ -4406,22 +4406,34 @@ test('scheduled runs never drop substantive plain text and keep conditional watc
     'Synthetic daily digest delivered even when the model emits plain text twice.',
   ]);
 
-  let silentToolPrompts = 0;
-  const silentToolCheck = await fixture(
-    async (tools, emit) => {
-      silentToolPrompts++;
-      emit({ type: 'message_start' });
-      emit({ type: 'text_delta', text: 'Checking synthetic inbox before reading messages.' });
-      emit({ type: 'message_end', beforeTool: 'apps' });
-      await call(tools, 'apps', { action: 'CALENDAR_LIST_EVENTS', args: {} });
-      emit({ type: 'message_start' });
-      emit({ type: 'final', text: '' });
-      emit({ type: 'message_end', status: 'succeeded' });
-    },
-    { background: true, scheduledRun: true },
-  );
-  assert.equal(silentToolPrompts, 1);
+  const silentBrief = async (followUp: string) => {
+    let prompts = 0;
+    const run = await fixture(
+      async (tools, emit, _options, request) => {
+        prompts++;
+        if (prompts === 1) {
+          emit({ type: 'message_start' });
+          emit({ type: 'text_delta', text: 'Checking synthetic calendar for the morning brief.' });
+          emit({ type: 'message_end', beforeTool: 'apps' });
+          await call(tools, 'apps', { action: 'CALENDAR_LIST_EVENTS', args: {} });
+        } else assert.match(request, /send_message/);
+        emit({ type: 'message_start' });
+        emit({ type: 'final', text: prompts === 1 ? ' ' : followUp });
+        emit({ type: 'message_end', status: 'succeeded' });
+      },
+      { background: true, scheduledRun: true },
+    );
+    return { prompts, ...run };
+  };
+  const silentToolCheck = await silentBrief('');
+  assert.equal(silentToolCheck.prompts, 2);
   assert.deepEqual(silentToolCheck.replies, []);
+  assert.equal(silentToolCheck.result.status, 'failed');
+  assert.match(String(silentToolCheck.result.error), /finished without sending a message/);
+  const silentConfirmedQuiet = await silentBrief('NO_REPLY');
+  assert.equal(silentConfirmedQuiet.prompts, 2);
+  assert.deepEqual(silentConfirmedQuiet.replies, []);
+  assert.equal(silentConfirmedQuiet.result.status, 'succeeded');
 
   let quietPrompts = 0;
   const quiet = await fixture(
@@ -4438,6 +4450,7 @@ test('scheduled runs never drop substantive plain text and keep conditional watc
   );
   assert.equal(quietPrompts, 1);
   assert.deepEqual(quiet.replies, []);
+  assert.equal(quiet.result.status, 'succeeded');
 
   let lowercaseQuietPrompts = 0;
   const lowercaseQuiet = await fixture(
