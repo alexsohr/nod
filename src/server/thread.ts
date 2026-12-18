@@ -3781,7 +3781,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
     settledTurn = true;
     if (result.status === 'failed' && !signal.aborted) {
       outcome = 'failed';
-      failure = 'connection_service';
+      failure = result.failure ?? 'connection_service';
       await failTurn(
         turnId,
         dependencies.present,

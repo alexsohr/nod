@@ -2019,6 +2019,7 @@ export function createAgentRuntime(dependencies: {
         audio ? undefined : (observer?.stable ?? scheduled?.stable),
       );
       await settlePrompt();
+      let silentSchedule = false;
       if (
         context.scheduledRun &&
         !context.proactivity &&
@@ -2029,14 +2030,15 @@ export function createAgentRuntime(dependencies: {
         !scheduleObserved
       ) {
         const undelivered = finalText;
-        if (undelivered && !isQuietScheduleSignal(undelivered)) {
+        const empty = !undelivered.trim();
+        if (empty ? !taskRecorded : !isQuietScheduleSignal(undelivered)) {
           finalText = '';
           answered = false;
           let nudgeSucceeded = false;
           try {
             await session!.prompt(
               instruct(
-                'You ended this scheduled run with plain text instead of calling send_message, so nothing was sent to the owner.\nIf this schedule asks for a delivery in every run (such as a briefing, digest, reminder or report) or found an alert, useful result or blocker the owner asked for, call send_message now with the complete message for the owner, or ask_user when blocked on a necessary question. Otherwise—when this is a watch, check-in or background action with nothing to send—reply with NO_REPLY and call no tools.',
+                'You ended this scheduled run without calling send_message, so nothing was sent to the owner.\nIf this schedule asks for a delivery in every run (such as a briefing, digest, reminder or report) or found an alert, useful result or blocker the owner asked for, call send_message now with the complete message for the owner, or ask_user when blocked on a necessary question. Otherwise—when this is a watch, check-in or background action with nothing to send—reply with NO_REPLY and call no tools.',
               ),
               [],
               undefined,
@@ -2045,17 +2047,15 @@ export function createAgentRuntime(dependencies: {
             await settlePrompt();
             nudgeSucceeded = true;
           } catch (error) {
-            if (stopped || signal.aborted) throw error;
+            if (stopped || signal.aborted || empty) throw error;
             modelError = undefined;
             modelIncomplete = undefined;
             contextExhausted = false;
           }
           if (status === 'succeeded' && !stopped && !reported && !scheduleObserved) {
-            if (!nudgeSucceeded) await deliverReply(undelivered);
-            else {
-              const retryText = finalText;
-              if (retryText && !isQuietNudgeReply(retryText)) await deliverReply(retryText);
-            }
+            const text = (nudgeSucceeded && finalText.trim()) || undelivered.trim();
+            if (!text) silentSchedule = !taskRecorded;
+            else if (!nudgeSucceeded || !isQuietNudgeReply(text)) await deliverReply(text);
           }
         }
       }
@@ -2110,7 +2110,14 @@ export function createAgentRuntime(dependencies: {
       waitingForUser = status !== 'succeeded';
       completed = true;
       if (status === 'succeeded' && scheduledReadFailure && !scheduleCompleted)
-        return { status: 'failed', error: scheduledReadFailure };
+        return { status: 'failed', error: scheduledReadFailure, failure: 'connection_service' };
+      if (status === 'succeeded' && silentSchedule)
+        return {
+          status: 'failed',
+          error:
+            'This run finished without sending a message: the model ended without one, even after Nod asked it again.',
+          failure: 'unknown',
+        };
       if (!compactedDuringTurn) preparedMemory?.commit();
       return {
         status,

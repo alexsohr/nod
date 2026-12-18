@@ -4435,6 +4435,23 @@ test('scheduled runs never drop substantive plain text and keep conditional watc
   assert.deepEqual(silentConfirmedQuiet.replies, []);
   assert.equal(silentConfirmedQuiet.result.status, 'succeeded');
 
+  let emptyFollowUpPrompts = 0;
+  const emptyFollowUp = await fixture(
+    async (_tools, emit) => {
+      emptyFollowUpPrompts++;
+      emit({ type: 'message_start' });
+      emit({
+        type: 'final',
+        text: emptyFollowUpPrompts === 1 ? 'Synthetic weekly report: two invoices due.' : '',
+      });
+      emit({ type: 'message_end', status: 'succeeded' });
+    },
+    { background: true, scheduledRun: true },
+  );
+  assert.equal(emptyFollowUpPrompts, 2);
+  assert.equal(emptyFollowUp.result.status, 'succeeded');
+  assert.deepEqual(emptyFollowUp.replies, ['Synthetic weekly report: two invoices due.']);
+
   let quietPrompts = 0;
   const quiet = await fixture(
     async (_tools, emit) => {
