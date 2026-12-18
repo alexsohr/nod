@@ -17119,7 +17119,9 @@ test('discovered OAuth revoke posts RFC 7009 token revocation and reports unsupp
     },
   };
 
-  assert.equal(await oauth.revoke!('https://mcp.example.test', baseState), 'revoked');
+  assert.deepEqual(await oauth.revoke!('https://mcp.example.test', baseState), {
+    status: 'revoked',
+  });
   assert.equal(calls.length, 2);
   assert.equal(calls[0]?.url, 'https://auth.example.test/revoke');
   assert.equal(
@@ -17131,8 +17133,12 @@ test('discovered OAuth revoke posts RFC 7009 token revocation and reports unsupp
   assert.equal(new URLSearchParams(calls[1]?.body).get('token'), 'synthetic-access');
   assert.equal(new URLSearchParams(calls[1]?.body).get('token_type_hint'), 'access_token');
 
-  status = 500;
-  assert.equal(await oauth.revoke!('https://mcp.example.test', baseState), 'failed');
+  status = 401;
+  const failed = await oauth.revoke!('https://mcp.example.test', baseState);
+  assert.equal(failed.status, 'failed');
+  assert.match(failed.reason, /HTTP 401/);
+  assert.equal(failed.reason.includes('synthetic-secret'), false);
+  assert.equal(failed.reason.includes('synthetic-refresh'), false);
 
   const withoutEndpoint = {
     ...baseState,
@@ -17141,5 +17147,7 @@ test('discovered OAuth revoke posts RFC 7009 token revocation and reports unsupp
       authorizationServerMetadata: { issuer: 'https://auth.example.test' },
     },
   };
-  assert.equal(await oauth.revoke!('https://mcp.example.test', withoutEndpoint), 'unsupported');
+  assert.deepEqual(await oauth.revoke!('https://mcp.example.test', withoutEndpoint), {
+    status: 'unsupported',
+  });
 });

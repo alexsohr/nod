@@ -216,7 +216,7 @@ export function createDiscoveredOAuth(
         typeof metadata?.revocation_endpoint === 'string' && metadata.revocation_endpoint.trim()
           ? metadata.revocation_endpoint.trim()
           : undefined;
-      if (!revocationEndpoint) return 'unsupported';
+      if (!revocationEndpoint) return { status: 'unsupported' };
       const tokens = [
         ...(saved.tokens?.refresh_token
           ? [{ token: saved.tokens.refresh_token, hint: 'refresh_token' as const }]
@@ -225,7 +225,7 @@ export function createDiscoveredOAuth(
           ? [{ token: saved.tokens.access_token, hint: 'access_token' as const }]
           : []),
       ];
-      if (!tokens.length) return 'unsupported';
+      if (!tokens.length) return { status: 'unsupported' };
       signal?.throwIfAborted();
       const timeout = AbortSignal.timeout(8_000);
       const deadline = signal ? AbortSignal.any([signal, timeout]) : timeout;
@@ -237,6 +237,15 @@ export function createDiscoveredOAuth(
         typeof saved.clientInformation?.client_secret === 'string'
           ? saved.clientInformation.client_secret
           : undefined;
+      const secrets = [
+        ...tokens.map((entry) => entry.token),
+        ...(clientSecret ? [clientSecret] : []),
+      ];
+      const scrub = (text: string) =>
+        secrets.reduce(
+          (value, secret) => (secret ? value.replaceAll(secret, '[redacted]') : value),
+          text,
+        );
       const methods = Array.isArray(metadata?.revocation_endpoint_auth_methods_supported)
         ? metadata.revocation_endpoint_auth_methods_supported
         : undefined;
@@ -267,12 +276,40 @@ export function createDiscoveredOAuth(
             headers,
             body: body.toString(),
           });
+          if (!response.ok) {
+            const raw = await response
+              .text()
+              .then((text) => text.slice(0, 512))
+              .catch(() => '');
+            let detail = '';
+            try {
+              const parsed = JSON.parse(raw) as { error?: unknown; error_description?: unknown };
+              if (typeof parsed.error === 'string' && parsed.error.trim()) {
+                detail = parsed.error.trim();
+                if (
+                  typeof parsed.error_description === 'string' &&
+                  parsed.error_description.trim()
+                ) {
+                  detail = `${detail}: ${parsed.error_description.trim()}`;
+                }
+              }
+            } catch {}
+            const reason = detail
+              ? `HTTP ${response.status} (${scrub(detail).slice(0, 200)})`
+              : `HTTP ${response.status}`;
+            return { status: 'failed', reason };
+          }
           await response.body?.cancel().catch(() => {});
-          if (!response.ok) return 'failed';
         }
-        return 'revoked';
-      } catch {
-        return 'failed';
+        return { status: 'revoked' };
+      } catch (cause) {
+        const name = cause instanceof Error && cause.name ? cause.name : 'Error';
+        const message = cause instanceof Error ? cause.message : String(cause);
+        const cleaned = scrub(message).trim().slice(0, 200);
+        return {
+          status: 'failed',
+          reason: cleaned ? `${name}: ${cleaned}` : name,
+        };
       }
     },
   };

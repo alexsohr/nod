@@ -62,6 +62,9 @@ export interface DiscoveredOAuthServerMetadata {
 
 export type DiscoveredRevocationStatus = 'revoked' | 'unsupported' | 'failed';
 
+export type DiscoveredRevocationResult =
+  { status: 'revoked' } | { status: 'unsupported' } | { status: 'failed'; reason: string };
+
 export interface DiscoveredOAuthDiscovery {
   authorizationServerUrl: string;
   resourceMetadataUrl?: string;
@@ -113,5 +116,5 @@ export interface DiscoveredOAuth {
     endpoint: string,
     saved: DiscoveredOAuthState,
     signal?: AbortSignal,
-  ): Promise<DiscoveredRevocationStatus>;
+  ): Promise<DiscoveredRevocationResult>;
 }
