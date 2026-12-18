@@ -108,7 +108,7 @@ export type TrustBasisRejection =
   | 'source_unavailable'
   | 'replacement_requires_message';
 
-function isOpenAction(name: string, args: Record<string, unknown>) {
+export function isOpenAction(name: string, args: Record<string, unknown>) {
   const command = args.command;
   return (
     opensContent(name) ||
