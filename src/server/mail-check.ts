@@ -16,25 +16,22 @@ const redact = createTextRedactor([]);
 
 const words = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 
+const unescape = (text: string) =>
+  text.replace(/\\(u[\da-fA-F]{4}|[bfnrt"'\\/])/g, (_, escape: string) =>
+    escape.length === 5
+      ? String.fromCharCode(parseInt(escape.slice(1), 16))
+      : 'bfnrt'.includes(escape)
+        ? ' '
+        : escape,
+  );
+const flatten = (text: string) => text.replace(/[\p{Cc}\s]+/gu, ' ').trim();
+
 function providerSaid(value: unknown, email: Mail, known: Set<string>) {
   if (typeof value !== 'string') return undefined;
-  const decoded = value
-    .replace(/\\u([\da-f]{4})/gi, (_, code: string) => String.fromCharCode(parseInt(code, 16)))
-    .replace(/\\[bfnrt]/g, ' ')
-    .replace(/\\(["'\\/])/g, '$1')
-    .replace(/[\p{Cc}\s]+/gu, ' ')
-    .trim();
-  const text =
-    decoded.length > 600
-      ? decoded
-          .slice(0, 601)
-          .replace(/[\p{L}\p{N}]+$/u, '')
-          .slice(0, 600)
-      : decoded;
-  const content = [email.from, email.subject, email.text]
-    .join('\n')
-    .replace(/\s+/g, ' ')
-    .toLowerCase();
+  const decoded = flatten(unescape(value));
+  const text = decoded.length > 600 ? decoded.slice(0, 601).replace(/\S+$/, '') : decoded;
+  const raw = flatten([email.from, email.subject, email.text].join('\n')).toLowerCase();
+  const content = `${raw}\n${flatten(unescape(raw))}`;
   const owned = new Set(words(content).filter((word) => !known.has(word)));
   const echoed = Array<boolean>(text.length).fill(false);
   const lower = text.toLowerCase();

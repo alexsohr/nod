@@ -65,8 +65,11 @@ export async function modelServiceError(
       else if (error && typeof error === 'object') {
         const message = typeof error.message === 'string' ? error.message : error.detail;
         const raw = error.metadata?.raw;
-        if (raw && (typeof raw === 'string' || typeof raw === 'object'))
-          serviceReason = modelFailureReason(typeof raw === 'string' ? raw : JSON.stringify(raw));
+        const upstream =
+          raw && (typeof raw === 'string' || typeof raw === 'object')
+            ? modelFailureReason(typeof raw === 'string' ? raw : JSON.stringify(raw))
+            : undefined;
+        if (upstream && /[\p{L}\p{N}]/u.test(upstream)) serviceReason = upstream;
         else if (typeof message === 'string') serviceReason = message;
         else if (detailFields.includes('description') && typeof error.description === 'string')
           serviceReason = error.description;
