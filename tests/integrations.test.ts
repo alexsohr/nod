@@ -17086,3 +17086,60 @@ test(
     }
   },
 );
+
+test('discovered OAuth revoke posts RFC 7009 token revocation and reports unsupported or failed outcomes', async () => {
+  const calls: Array<{ url: string; auth: string | null; body: string }> = [];
+  let status = 200;
+  const oauth = createDiscoveredOAuth(
+    async (input, init) => {
+      const request = new Request(input, init);
+      calls.push({
+        url: request.url,
+        auth: request.headers.get('authorization'),
+        body: await request.text(),
+      });
+      return new Response(null, { status });
+    },
+    async (url) => url,
+  );
+  const baseState = {
+    redirectUri: 'https://nod.example.test/api/apps/callback',
+    clientInformation: { client_id: 'synthetic-client', client_secret: 'synthetic-secret' },
+    tokens: {
+      access_token: 'synthetic-access',
+      refresh_token: 'synthetic-refresh',
+      token_type: 'Bearer',
+    },
+    discovery: {
+      authorizationServerUrl: 'https://auth.example.test',
+      authorizationServerMetadata: {
+        issuer: 'https://auth.example.test',
+        revocation_endpoint: 'https://auth.example.test/revoke',
+      },
+    },
+  };
+
+  assert.equal(await oauth.revoke!('https://mcp.example.test', baseState), 'revoked');
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0]?.url, 'https://auth.example.test/revoke');
+  assert.equal(
+    calls[0]?.auth,
+    `Basic ${Buffer.from('synthetic-client:synthetic-secret').toString('base64')}`,
+  );
+  assert.equal(new URLSearchParams(calls[0]?.body).get('token'), 'synthetic-refresh');
+  assert.equal(new URLSearchParams(calls[0]?.body).get('token_type_hint'), 'refresh_token');
+  assert.equal(new URLSearchParams(calls[1]?.body).get('token'), 'synthetic-access');
+  assert.equal(new URLSearchParams(calls[1]?.body).get('token_type_hint'), 'access_token');
+
+  status = 500;
+  assert.equal(await oauth.revoke!('https://mcp.example.test', baseState), 'failed');
+
+  const withoutEndpoint = {
+    ...baseState,
+    discovery: {
+      authorizationServerUrl: 'https://auth.example.test',
+      authorizationServerMetadata: { issuer: 'https://auth.example.test' },
+    },
+  };
+  assert.equal(await oauth.revoke!('https://mcp.example.test', withoutEndpoint), 'unsupported');
+});

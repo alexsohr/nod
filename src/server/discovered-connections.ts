@@ -1373,19 +1373,41 @@ export async function createDiscoveredConnections(
     }
   }
   async function disconnect(connectionId: string, service: string) {
-    const removed = await transaction(async (client) => {
+    const { removed, grant } = await transaction(async (client) => {
       const result = await client.query<AccountRow>(
         'DELETE FROM discovered_connections WHERE id=$1 AND owner_id=$2 AND service=$3 RETURNING *',
         [z.uuid().parse(connectionId), owner, service],
       );
       if (!result.rowCount) throw error('This connected account is unavailable.', 404);
+      const savedGrant = await options.grantVault.read(connectionId, client).catch(() => undefined);
       await options.grantVault.remove(connectionId, client);
-      return result.rows[0]!;
+      return { removed: result.rows[0]!, grant: savedGrant };
     }, pool);
+    let revocation: 'revoked' | 'unsupported' | 'failed' = 'unsupported';
+    const oauthPath = removed.paths.find(
+      (path): path is Exclude<AccessPath, { kind: 'cli' }> =>
+        path.kind !== 'cli' && path.auth === 'oauth',
+    );
+    if (oauthPath && grant?.value) {
+      try {
+        const saved = JSON.parse(grant.value) as DiscoveredOAuthState;
+        const revoke = via(oauthPath).oauth.revoke;
+        if (revoke)
+          revocation = await revoke(oauthPath.endpoint, saved, AbortSignal.timeout(8_000));
+      } catch {
+        revocation = 'failed';
+      }
+    }
+    const warning =
+      revocation === 'failed'
+        ? 'Disconnected from Nod, but revoking the token with the service failed. Revoke access in the service settings if needed.'
+        : revocation === 'unsupported'
+          ? 'Disconnected from Nod. This connection does not support automatic token revocation; revoke access in the service settings if needed.'
+          : undefined;
     for (const path of removed.paths)
       captureConnection(options.analytics, connection(path), 'disconnected');
     options.refresh?.();
-    return { ok: true };
+    return { ok: true, revocation, ...(warning ? { warning } : {}) };
   }
   async function reconnect(
     service: string,

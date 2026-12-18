@@ -109,6 +109,7 @@ export function Apps({
   const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
   const [visibleCount, setVisibleCount] = useState(24);
   const [error, setError] = useState('');
+  const [disconnectWarning, setDisconnectWarning] = useState('');
   const [announcement, setAnnouncement] = useState('');
   const [connectedApp, setConnectedApp] = useState('');
   const [busy, setBusy] = useState('');
@@ -465,12 +466,13 @@ export function Apps({
   async function disconnect(connection: Connection) {
     if (!connection.connectionId || actionRequest.current || busy) return;
     setConnectedApp('');
+    setDisconnectWarning('');
     const capture = analyticsForCurrentSession();
     const request = new AbortController();
     actionRequest.current = request;
     setBusy(`disconnect:${connection.connectionId}`);
     try {
-      await api(
+      const result = await api<{ ok?: boolean; warning?: string }>(
         `/api/apps/${encodeURIComponent(connection.slug)}/accounts/${encodeURIComponent(connection.connectionId)}/disconnect`,
         {
           method: 'POST',
@@ -479,6 +481,7 @@ export function Apps({
         },
       );
       if (request.signal.aborted) return;
+      if (result?.warning) setDisconnectWarning(result.warning);
       update((current) =>
         current ? removeConnection(current, connection.connectionId!) : current,
       );
@@ -638,6 +641,11 @@ export function Apps({
               Open chat
             </Button>
           </div>
+        </Notice>
+      )}
+      {disconnectWarning && (
+        <Notice kind="info" onDismiss={() => setDisconnectWarning('')}>
+          {disconnectWarning}
         </Notice>
       )}
       {error && <Notice onDismiss={() => setError('')}>{error}</Notice>}
