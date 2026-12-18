@@ -18,12 +18,19 @@ const words = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [
 
 function providerSaid(value: unknown, email: Mail, known: Set<string>) {
   if (typeof value !== 'string') return undefined;
-  const text = value
+  const decoded = value
     .replace(/\\u([\da-f]{4})/gi, (_, code: string) => String.fromCharCode(parseInt(code, 16)))
+    .replace(/\\[bfnrt]/g, ' ')
     .replace(/\\(["'\\/])/g, '$1')
     .replace(/[\p{Cc}\s]+/gu, ' ')
-    .trim()
-    .slice(0, 600);
+    .trim();
+  const text =
+    decoded.length > 600
+      ? decoded
+          .slice(0, 601)
+          .replace(/[\p{L}\p{N}]+$/u, '')
+          .slice(0, 600)
+      : decoded;
   const content = [email.from, email.subject, email.text]
     .join('\n')
     .replace(/\s+/g, ' ')
