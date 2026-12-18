@@ -3369,6 +3369,7 @@ async function initializeApplication(
         });
         const result = await approvals.request(turn, action, prepared, {
           allowed: !verdict.confirm,
+          ...(verdict.confirm ? {} : { basis: verdict.basis }),
           admit: options.admit,
           signal: options.signal,
           validate: async (client) => {
