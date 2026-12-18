@@ -981,7 +981,11 @@ test('the workspace stays fenced while a live process cannot be read and reopens
     docker.launches[0]!.child.emit('close', 137);
     await assert.rejects(first, reason);
     assert.equal(docker.workspace.available?.(), false);
-    await assert.rejects(execute(docker.session, 'ok'), reason);
+    await Promise.all([
+      assert.rejects(execute(docker.session, 'ok'), reason),
+      assert.rejects(execute(docker.session, 'ok'), reason),
+      assert.rejects(execute(docker.session, 'ok'), reason),
+    ]);
     assert.equal(docker.launches.length, 3);
     assert.equal(docker.workspace.available?.(), false);
     await rm(join(proc, '4242'), { recursive: true });
