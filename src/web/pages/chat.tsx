@@ -104,7 +104,6 @@ type ComposerReply = NonNullable<Message['replyTo']> & { answerQuestion?: true; 
 type UnreadVisit = {
   ownerId: string;
   threadId: string;
-  hiddenCount: number;
   cursor: ChatReadCursor | null;
   messages: Message[];
   hasEarlier: boolean;
@@ -915,21 +914,12 @@ export function Chat({
     ]);
     for (const id of targets) if (id && hidden.has(id)) retireReplyTarget(id);
   }, [replyTo?.id, hiddenIds, optimistic, threadId]);
-  const chatVisible = useRef(visible);
-  chatVisible.current = visible;
-  const preserveUnreadPosition = useRef(false);
-  if (!visible) preserveUnreadPosition.current = false;
   const [foreground, setForeground] = useState(
     () => document.visibilityState === 'visible' && document.hasFocus(),
   );
   useEffect(() => {
-    const update = () => {
-      const active = document.visibilityState === 'visible' && document.hasFocus();
-      if (!active)
-        preserveUnreadPosition.current =
-          chatVisible.current && (!stickToBottom.current || Boolean(composer.current?.hasDraft()));
-      setForeground(active);
-    };
+    const update = () =>
+      setForeground(document.visibilityState === 'visible' && document.hasFocus());
     window.addEventListener('focus', update);
     window.addEventListener('blur', update);
     document.addEventListener('visibilitychange', update);
@@ -943,25 +933,18 @@ export function Chat({
   const unreadVisit = useMemo(() => {
     const previous = retainedUnreadVisit.current;
     if (!visible || readCursor === undefined) return null;
-    if (
-      previous?.ownerId === ownerId &&
-      previous.threadId === threadId &&
-      previous.hiddenCount === hiddenCount
-    ) {
-      if (previous.messageId || !foreground) return previous;
-    }
+    if (previous?.ownerId === ownerId && previous.threadId === threadId) return previous;
     const visit: UnreadVisit | null = foreground
       ? {
           ownerId,
           threadId,
-          hiddenCount,
           cursor: readCursor,
           messages: state.messages,
           hasEarlier: state.hasEarlierMessages === true,
         }
       : null;
     return visit;
-  }, [ownerId, threadId, visible, foreground, readCursor !== undefined, hiddenCount]);
+  }, [ownerId, threadId, visible, foreground, readCursor !== undefined]);
   retainedUnreadVisit.current = unreadVisit;
   if (unreadVisit && !unreadVisit.cursor && readCursor) unreadVisit.cursor = readCursor;
   const currentUnreadVisit = useRef(unreadVisit);
@@ -978,7 +961,7 @@ export function Chat({
     error: string;
   } | null>(null);
   const [unreadAttempt, setUnreadAttempt] = useState(0);
-  const unreadBoundary =
+  const visitUnreadBoundary =
     unreadHistory?.visit === unreadVisit
       ? unreadHistory.messageId
       : unreadVisit?.cursor &&
@@ -986,8 +969,8 @@ export function Chat({
         ? (unreadChatMessageIds(unreadVisit.messages, unreadVisit.cursor).values().next().value ??
           null)
         : undefined;
-  if (unreadVisit && unreadBoundary !== undefined) unreadVisit.messageId = unreadBoundary;
-  const unreadPending = !!unreadVisit && unreadBoundary === undefined && !readUnavailable;
+  if (unreadVisit && visitUnreadBoundary !== undefined) unreadVisit.messageId = visitUnreadBoundary;
+  const unreadPending = !!unreadVisit && visitUnreadBoundary === undefined && !readUnavailable;
   const unreadError = unreadFailure?.visit === unreadVisit ? unreadFailure.error : '';
   const unreadDivider = useRef<HTMLDivElement>(null);
   const initializedThread = useRef(threadId);
@@ -1138,6 +1121,10 @@ export function Chat({
     () => new Set(persistedMessages.map((message) => message.id)),
     [persistedMessages],
   );
+  const unreadBoundary =
+    visitUnreadBoundary && unreadVisit?.cursor && hiddenIds.has(visitUnreadBoundary)
+      ? (unreadChatMessageIds(persistedMessages, unreadVisit.cursor).values().next().value ?? null)
+      : visitUnreadBoundary;
   const targetValidation = useRef({
     capped: hiddenCount > (state.hiddenMessageIds?.length ?? 0),
     persistedIds,
@@ -1492,10 +1479,7 @@ export function Chat({
   }, [historyPage]);
   useLayoutEffect(() => {
     if (!foreground) return;
-    if (
-      unreadVisit &&
-      (readUnavailable || preserveUnreadPosition.current || unreadPositioned.current === 'target')
-    ) {
+    if (unreadVisit && (readUnavailable || unreadPositioned.current === 'target')) {
       unreadPositioned.current = unreadVisit;
       return;
     }
@@ -1546,10 +1530,13 @@ export function Chat({
       frame = requestAnimationFrame(reportRead);
     };
     update();
+    const dialogs = new MutationObserver(update);
+    dialogs.observe(document.body, { childList: true });
     window.addEventListener('focus', update);
     document.addEventListener('visibilitychange', update);
     return () => {
       cancelAnimationFrame(frame);
+      dialogs.disconnect();
       window.removeEventListener('focus', update);
       document.removeEventListener('visibilitychange', update);
     };
