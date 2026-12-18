@@ -6409,6 +6409,11 @@ test('audit log records access denials and settings mutations without leaking se
   registerAuditLog(app, (entry) => entries.push(entry));
   registerLocalAccess(app, 4310, { key, origin: 'https://nod.example', bearer: true });
   app.post('/api/apps/:slug/accounts/:connectionId/disconnect', async () => ({ ok: true }));
+  app.get('/api/apps/callback', async () => ({ ok: true }));
+  app.get('/api/models/oauth/callback', async () => ({ ok: true }));
+  app.put('/api/channel-settings/:provider', async () => ({ ok: true }));
+  app.post('/api/browser-handoff/save-login', async () => ({ ok: true }));
+  app.put('/api/tasks/:id/model', async () => ({ ok: true }));
   app.get('/api/vault/items', async () => ({ items: [] }));
   app.post('/api/vault/items', async () => ({ ok: true }));
   try {
@@ -6423,6 +6428,13 @@ test('audit log records access denials and settings mutations without leaking se
       headers: { host: 'nod.example', 'x-forwarded-for': '198.51.100.7' },
     });
     assert.equal(denied.statusCode, 401);
+
+    const unmatchedDenied = await app.inject({
+      method: 'GET',
+      url: '/api/memory/notes/work/private-project/extra',
+      headers: { host: 'nod.example', 'x-forwarded-for': '198.51.100.8' },
+    });
+    assert.equal(unmatchedDenied.statusCode, 401);
 
     const readOk = await app.inject({
       method: 'GET',
@@ -6445,20 +6457,68 @@ test('audit log records access denials and settings mutations without leaking se
     });
     assert.equal(vaultWrite.statusCode, 200);
 
-    assert.equal(entries.length, 3);
+    const channelWrite = await app.inject({
+      method: 'PUT',
+      url: '/api/channel-settings/telegram',
+      headers: authHeaders,
+    });
+    assert.equal(channelWrite.statusCode, 200);
+
+    const appCallback = await app.inject({
+      method: 'GET',
+      url: '/api/apps/callback?code=synthetic-oauth-code',
+      headers: authHeaders,
+    });
+    assert.equal(appCallback.statusCode, 200);
+
+    const modelCallback = await app.inject({
+      method: 'GET',
+      url: '/api/models/oauth/callback?code=synthetic-model-code',
+      headers: authHeaders,
+    });
+    assert.equal(modelCallback.statusCode, 200);
+
+    const saveLogin = await app.inject({
+      method: 'POST',
+      url: '/api/browser-handoff/save-login',
+      headers: authHeaders,
+    });
+    assert.equal(saveLogin.statusCode, 200);
+
+    const taskModel = await app.inject({
+      method: 'PUT',
+      url: '/api/tasks/11111111-1111-4111-8111-111111111111/model',
+      headers: authHeaders,
+    });
+    assert.equal(taskModel.statusCode, 200);
+
+    assert.equal(entries.length, 9);
     assert.equal(entries[0]?.outcome, 'denied');
     assert.equal(entries[0]?.status, 401);
     assert.equal(entries[0]?.route, '/api/vault/items');
     assert.equal(entries[0]?.forwardedFor, '198.51.100.7');
-    assert.equal(JSON.stringify(entries).includes('synthetic-secret-value'), false);
-    assert.equal(JSON.stringify(entries).includes(key), false);
+    assert.equal(entries[1]?.outcome, 'denied');
+    assert.equal(entries[1]?.route, 'unmatched');
 
-    assert.equal(entries[1]?.outcome, 'ok');
-    assert.equal(entries[1]?.route, '/api/apps/:slug/accounts/:connectionId/disconnect');
-    assert.equal(entries[1]?.forwardedFor, '203.0.113.10');
+    const serialized = JSON.stringify(entries);
+    assert.equal(serialized.includes('synthetic-secret-value'), false);
+    assert.equal(serialized.includes('private-project'), false);
+    assert.equal(serialized.includes('synthetic-oauth-code'), false);
+    assert.equal(serialized.includes('synthetic-model-code'), false);
+    assert.equal(serialized.includes(key), false);
 
-    assert.equal(entries[2]?.outcome, 'ok');
-    assert.equal(entries[2]?.route, '/api/vault/items');
+    assert.deepEqual(
+      entries.slice(2).map((entry) => entry.route),
+      [
+        '/api/apps/:slug/accounts/:connectionId/disconnect',
+        '/api/vault/items',
+        '/api/channel-settings/:provider',
+        '/api/apps/callback',
+        '/api/models/oauth/callback',
+        '/api/browser-handoff/save-login',
+        '/api/tasks/:id/model',
+      ],
+    );
   } finally {
     await app.close();
   }

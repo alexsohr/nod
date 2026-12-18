@@ -18,7 +18,7 @@ const auditedPrefixes = [
   '/api/vault',
   '/api/apps',
   '/api/models',
-  '/api/channels',
+  '/api/channel-settings',
   '/api/account',
   '/api/preferences',
   '/api/trust',
@@ -28,26 +28,27 @@ const auditedPrefixes = [
   '/api/local-files',
   '/api/memory',
   '/api/bots',
+  '/api/browser-handoff/save-login',
   '/api/conversation/reset',
 ];
 
+const auditedMutatingRoutes = new Set(['/api/tasks/:id/model']);
+
+const alwaysAuditedRoutes = new Set(['/api/apps/callback', '/api/models/oauth/callback']);
+
 const mutatingMethods = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
-function matchesAuditedPrefix(route: string) {
-  return auditedPrefixes.some((prefix) => route === prefix || route.startsWith(`${prefix}/`));
-}
-
-function sanitizeAuditRoute(routeOptionsUrl: string | undefined, rawUrl: string) {
-  if (routeOptionsUrl) return routeOptionsUrl;
-  const path = rawUrl.split('?')[0] || '/';
-  return path
-    .replace(/\/api\/apps\/connect\/[A-Za-z0-9_-]+/, '/api/apps/connect/:token')
-    .replace(/\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?=\/|$)/gi, '/:id');
+function matchesAuditedMutation(route: string) {
+  return (
+    auditedMutatingRoutes.has(route) ||
+    auditedPrefixes.some((prefix) => route === prefix || route.startsWith(`${prefix}/`))
+  );
 }
 
 function shouldAudit(method: string, route: string, status: number) {
   if (status === 401 || status === 403) return true;
-  return mutatingMethods.has(method) && matchesAuditedPrefix(route);
+  if (alwaysAuditedRoutes.has(route)) return true;
+  return mutatingMethods.has(method) && matchesAuditedMutation(route);
 }
 
 function defaultAuditSink(entry: AuditEntry) {
@@ -58,7 +59,7 @@ function defaultAuditSink(entry: AuditEntry) {
 
 export function registerAuditLog(app: FastifyInstance, sink: AuditLogSink = defaultAuditSink) {
   app.addHook('onResponse', async (request, reply) => {
-    const route = sanitizeAuditRoute(request.routeOptions.url, request.url);
+    const route = request.routeOptions.url ?? 'unmatched';
     const status = reply.statusCode;
     if (!shouldAudit(request.method, route, status)) return;
     const forwardedHeader = request.headers['x-forwarded-for'];
