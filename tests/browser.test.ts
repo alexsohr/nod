@@ -9840,6 +9840,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         Object.defineProperty(scroll, 'clientHeight', { configurable: true, value: 100 });
         Object.defineProperty(scroll, 'scrollHeight', { configurable: true, value: 100 });
         assert.equal(firstUnread(), null);
+        const seen = reads;
 
         focused = false;
         await act(async () => window.dispatchEvent(new Event('blur')));
@@ -9848,7 +9849,8 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         focused = true;
         await act(async () => window.dispatchEvent(new Event('focus')));
         await wait();
-        assert.equal(firstUnread(), null);
+        assert.equal(firstUnread(), message(3).id);
+        assert.equal(reads, seen, 'Expected replies from the background to stay unread on refocus');
 
         shown = 'hidden';
         await act(async () => document.dispatchEvent(new Event('visibilitychange')));
@@ -9857,13 +9859,22 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         shown = 'visible';
         await act(async () => document.dispatchEvent(new Event('visibilitychange')));
         await wait();
-        assert.equal(firstUnread(), null);
+        assert.equal(firstUnread(), message(3).id);
+        assert.equal(reads, seen);
 
         state = { ...state, hiddenMessageCount: 1, hiddenMessageIds: [message(9).id] };
         await render();
         await wait();
-        assert.equal(firstUnread(), null);
+        assert.equal(firstUnread(), message(3).id);
         assert.equal(dividerJumps, 0);
+        assert.equal(reads, seen);
+
+        await act(async () => {
+          scroll.dispatchEvent(new Event('wheel', { bubbles: true }));
+          scroll.dispatchEvent(new Event('scroll'));
+        });
+        await wait();
+        assert.ok(reads > seen, 'Expected scrolling after refocus to mark the chat read');
 
         visible = false;
         await render();
