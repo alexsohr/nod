@@ -7755,6 +7755,7 @@ test(
         const opened = new Map<string, string>();
         const taskTurns = new Map<string, string>();
         const read = dependencies.readArtifact;
+        const spoken = new Map<string, string>();
         try {
           dependencies.settleTask = tasks.settle;
           dependencies.readArtifact = async () => Buffer.from('Synthetic report');
@@ -7769,12 +7770,16 @@ test(
             }
             opened.set(context.taskContext.title, context.taskContext.id);
             taskTurns.set(context.taskContext.id, context.turnId);
+            if (context.taskContext.title !== 'Synthetic silent task') {
+              const audio = await context.createAudio!('Synthetic spoken result');
+              spoken.set(context.taskContext.title, audio.name);
+            }
             if (context.taskContext.title === 'Synthetic shared file') {
               await context.publish('synthetic-report.txt', 'synthetic-report.txt');
             }
             return { status: 'succeeded' };
           };
-          for (const prompt of ['shared file', 'silent task']) {
+          for (const prompt of ['shared file', 'spoken result', 'silent task']) {
             const submitted = await thread.submitUserMessage(prompt);
             await waitFor(settled(submitted.turnId));
             await waitFor(async () => {
@@ -7798,6 +7803,11 @@ test(
             state: 'done',
             result: 'synthetic-report.txt',
             files: ['synthetic-report.txt'],
+          });
+          assert.deepEqual(await outcome('Synthetic spoken result'), {
+            state: 'done',
+            result: spoken.get('Synthetic spoken result'),
+            files: [spoken.get('Synthetic spoken result')],
           });
           assert.deepEqual(await outcome('Synthetic silent task'), {
             state: 'done',
