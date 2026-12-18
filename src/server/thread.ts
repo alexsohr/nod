@@ -29,6 +29,7 @@ import { cancelTurnOperations } from './turn-cancellation.ts';
 import { modelFailureAdvice, modelFailureReason } from '../shared/model-quota.ts';
 import { appPages } from '../shared/app-links.ts';
 import { errorCode } from '../shared/error-code.ts';
+import { isQuietReply } from '../shared/quiet-reply.ts';
 import { loopbackHost } from '../shared/loopback.ts';
 import { pendingAnswerChoicesSql } from './answer-choices.ts';
 import { createHash, randomUUID } from 'node:crypto';
@@ -3587,21 +3588,18 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       (assignmentResult || result.completed)
     )
       await post(assignmentResult || result.completed!, shared.splice(0));
-    const finishMessageId = replies.at(-1)?.id;
-    if (taskContext && result.completed)
-      await dependencies.settleTask?.(ref, result.completed, finishMessageId);
-    else if (taskContext && result.status === 'succeeded' && finishMessageId)
-      await dependencies.settleTask?.(ref, '', finishMessageId);
-    const opened =
-      !taskContext && result.status === 'succeeded'
-        ? await dependencies.taskContext?.(ref)
-        : undefined;
-    if (opened)
-      await dependencies.settleTask?.(
-        ref,
-        replies.at(-1)?.text.trim() || opened.title,
-        finishMessageId,
-      );
+    const finish = replies.findLast(({ text }) => !isQuietReply(text));
+    const finishMessageId = finish?.id;
+    const delivered =
+      [result.completed, finish?.text]
+        .map((text) => text?.trim())
+        .find((text) => text && !isQuietReply(text)) ?? '';
+    if (
+      taskContext
+        ? result.completed || result.status === 'succeeded'
+        : result.status === 'succeeded' && (await dependencies.taskContext?.(ref))
+    )
+      await dependencies.settleTask?.(ref, delivered, finishMessageId);
     if (shared.length && (result.status === 'succeeded' || !result.message))
       await post('', shared.splice(0));
     const finalReply = result.spokenReply
