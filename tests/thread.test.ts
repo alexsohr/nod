@@ -7715,6 +7715,90 @@ test(
         },
       );
       await t.test(
+        'a task turn that delivers its result and sets no completed ends done with it',
+        async () => {
+          await waitFor(settledThread);
+          const run = dependencies.runTurn;
+          const settle = dependencies.settleTask;
+          let taskId: string | undefined;
+          try {
+            dependencies.settleTask = tasks.settle;
+            dependencies.runTurn = async (context) => {
+              if (!context.taskContext) {
+                await context.task!({
+                  action: 'start',
+                  title: 'Synthetic delivered task',
+                  doneWhen: 'Synthetic result delivered',
+                });
+                return { status: 'succeeded' };
+              }
+              taskId = context.taskContext.id;
+              await context.reply('Synthetic delivered result');
+              return { status: 'succeeded' };
+            };
+            const submitted = await thread.submitUserMessage('Deliver a synthetic result');
+            await waitFor(settled(submitted.turnId));
+            await waitFor(async () => Boolean(taskId) && (await settledThread()));
+            const task = (await request('GET', '/api/tasks'))
+              .json<Task[]>()
+              .find((item) => item.id === taskId);
+            assert.equal(task?.status, 'done');
+            assert.equal(task?.result, 'Synthetic delivered result');
+          } finally {
+            dependencies.runTurn = run;
+            dependencies.settleTask = settle;
+            await waitFor(settledThread);
+          }
+        },
+      );
+      await t.test(
+        'a scheduled run settles the task it opened only with a delivered result',
+        async () => {
+          await waitFor(settledThread);
+          const run = dependencies.runTurn;
+          const settle = dependencies.settleTask;
+          const opened = new Map<string, string>();
+          try {
+            dependencies.settleTask = tasks.settle;
+            dependencies.runTurn = async (context) => {
+              const title = `Synthetic scheduled ${context.prompt}`;
+              const started = (await context.task!({
+                action: 'start',
+                title,
+                doneWhen: 'Synthetic run reported',
+              })) as { id: string };
+              opened.set(context.prompt, started.id);
+              if (context.prompt === 'delivered') await context.reply('Synthetic scheduled report');
+              if (context.prompt === 'quiet signal') await context.reply('NO_REPLY');
+              return { status: 'succeeded' };
+            };
+            for (const prompt of ['silent', 'quiet signal', 'delivered']) {
+              const turnId = await thread.enqueueTurn(prompt, {
+                source: 'schedule',
+                background: true,
+              });
+              await waitFor(settled(turnId));
+            }
+            await waitFor(settledThread);
+            const listed = (await request('GET', '/api/tasks')).json<Task[]>();
+            const outcome = (prompt: string) => {
+              const task = listed.find((item) => item.id === opened.get(prompt));
+              return { status: task?.status, result: task?.result ?? '' };
+            };
+            assert.deepEqual(outcome('silent'), { status: 'done', result: '' });
+            assert.deepEqual(outcome('quiet signal'), { status: 'done', result: '' });
+            assert.deepEqual(outcome('delivered'), {
+              status: 'done',
+              result: 'Synthetic scheduled report',
+            });
+          } finally {
+            dependencies.runTurn = run;
+            dependencies.settleTask = settle;
+            await waitFor(settledThread);
+          }
+        },
+      );
+      await t.test(
         'parity P1-P4: client-server mention parity under Tiptap serialization, rename/archive, idempotency, and bounds',
         async () => {
           await waitFor(settledThread);
