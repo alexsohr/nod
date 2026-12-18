@@ -3603,8 +3603,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
     const delivered =
       [result.completed, finish?.text]
         .map((text) => text?.trim())
-        .find((text) => text && !isQuietReply(text)) ??
-      filed.map(({ name }) => name).join(', ');
+        .find((text) => text && !isQuietReply(text)) ?? filed.map(({ name }) => name).join(', ');
     if (
       taskContext
         ? result.completed || result.status === 'succeeded'
