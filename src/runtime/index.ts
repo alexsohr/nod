@@ -2031,7 +2031,7 @@ export function createAgentRuntime(dependencies: {
       ) {
         const undelivered = finalText;
         const empty = !undelivered.trim();
-        if (empty ? !taskRecorded : !isQuietScheduleSignal(undelivered)) {
+        if (empty ? !taskRecorded && !scheduledReadFailure : !isQuietScheduleSignal(undelivered)) {
           finalText = '';
           answered = false;
           let nudgeSucceeded = false;
@@ -2116,7 +2116,7 @@ export function createAgentRuntime(dependencies: {
           status: 'failed',
           error:
             'This run finished without sending a message: the model ended without one, even after Nod asked it again.',
-          failure: 'unknown',
+          failure: 'no_message',
         };
       if (!compactedDuringTurn) preparedMemory?.commit();
       return {

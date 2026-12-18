@@ -46,6 +46,7 @@ import {
 import { untrustedBlock } from '../src/shared/untrusted.ts';
 import { fakeComputer, fakeWorkspace } from './runtime-fixtures.ts';
 import { BrowserActionError } from '../src/ports/computer.ts';
+import { ScheduledAppReadError } from '../src/ports/integrations.ts';
 import { createMailCheck } from '../src/server/mail-check.ts';
 import type { MemoryCurator } from '../src/ports/memory-curator.ts';
 import { createMemoryRecall } from '../src/server/memory-recall.ts';
@@ -4434,6 +4435,31 @@ test('scheduled runs never drop substantive plain text and keep conditional watc
   assert.equal(silentConfirmedQuiet.prompts, 2);
   assert.deepEqual(silentConfirmedQuiet.replies, []);
   assert.equal(silentConfirmedQuiet.result.status, 'succeeded');
+
+  let refusedPrompts = 0;
+  const refused = await fixture(
+    async (tools, emit) => {
+      refusedPrompts++;
+      await assert.rejects(
+        call(tools, 'apps', { action: 'CALENDAR_LIST_EVENTS', args: {} }),
+        /HTTP 429/,
+      );
+      emit({ type: 'message_start' });
+      emit({ type: 'final', text: '' });
+      emit({ type: 'message_end', status: 'succeeded' });
+    },
+    {
+      background: true,
+      scheduledRun: true,
+      integration: async () => {
+        throw new ScheduledAppReadError('The connection service refused the read with HTTP 429.');
+      },
+    },
+  );
+  assert.equal(refusedPrompts, 1);
+  assert.deepEqual(refused.replies, []);
+  assert.equal(refused.result.status, 'failed');
+  assert.equal(refused.result.failure, 'connection_service');
 
   let emptyFollowUpPrompts = 0;
   const emptyFollowUp = await fixture(
