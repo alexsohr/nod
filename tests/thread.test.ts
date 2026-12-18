@@ -7748,6 +7748,69 @@ test(
           await waitFor(settledThread);
         }
       });
+      await t.test('a task turn settles by the files it shared', async () => {
+        await waitFor(settledThread);
+        const run = dependencies.runTurn;
+        const settle = dependencies.settleTask;
+        const opened = new Map<string, string>();
+        const taskTurns = new Map<string, string>();
+        const read = dependencies.readArtifact;
+        try {
+          dependencies.settleTask = tasks.settle;
+          dependencies.readArtifact = async () => Buffer.from('Synthetic report');
+          dependencies.runTurn = async (context) => {
+            if (!context.taskContext) {
+              await context.task!({
+                action: 'start',
+                title: `Synthetic ${context.prompt}`,
+                doneWhen: 'Synthetic work finished',
+              });
+              return { status: 'succeeded' };
+            }
+            opened.set(context.taskContext.title, context.taskContext.id);
+            taskTurns.set(context.taskContext.id, context.turnId);
+            if (context.taskContext.title === 'Synthetic shared file') {
+              await context.publish('synthetic-report.txt', 'synthetic-report.txt');
+            }
+            return { status: 'succeeded' };
+          };
+          for (const prompt of ['shared file', 'silent task']) {
+            const submitted = await thread.submitUserMessage(prompt);
+            await waitFor(settled(submitted.turnId));
+            await waitFor(async () => {
+              const id = opened.get(`Synthetic ${prompt}`);
+              return Boolean(id) && (await settled(taskTurns.get(id!)!)());
+            });
+          }
+          const outcome = async (title: string) =>
+            (
+              await db.pool.query(
+                `SELECT t.state,t.result,m.attachments FROM tasks t
+                 LEFT JOIN messages m ON m.id=t.finish_message_id WHERE t.id=$1`,
+                [opened.get(title)],
+              )
+            ).rows.map((row) => ({
+              state: row.state,
+              result: row.result,
+              files: (row.attachments ?? []).map((file: { name: string }) => file.name),
+            }))[0];
+          assert.deepEqual(await outcome('Synthetic shared file'), {
+            state: 'done',
+            result: 'synthetic-report.txt',
+            files: ['synthetic-report.txt'],
+          });
+          assert.deepEqual(await outcome('Synthetic silent task'), {
+            state: 'done',
+            result: '',
+            files: [],
+          });
+        } finally {
+          dependencies.runTurn = run;
+          dependencies.readArtifact = read;
+          dependencies.settleTask = settle;
+          await waitFor(settledThread);
+        }
+      });
       await t.test('a scheduled run settles its task by what it sent', async () => {
         await waitFor(settledThread);
         const run = dependencies.runTurn;
@@ -7782,6 +7845,14 @@ test(
           };
           assert.deepEqual(outcome('silent'), { status: 'done', result: '' });
           assert.deepEqual(outcome('quiet signal'), { status: 'done', result: '' });
+          assert.equal(
+            (
+              await db.pool.query('SELECT finish_message_id FROM tasks WHERE id=$1', [
+                opened.get('quiet signal'),
+              ])
+            ).rows[0].finish_message_id,
+            null,
+          );
           assert.deepEqual(outcome('delivered'), {
             status: 'done',
             result: 'Synthetic scheduled report',
