@@ -3486,7 +3486,7 @@ async function initializeApplication(
   const stopOutputRetention = startToolOutputRetention(
     (maxAgeMs) =>
       workspace.pruneToolOutputs
-        ? workspace.pruneToolOutputs(maxAgeMs)
+        ? workspace.pruneToolOutputs(maxAgeMs, closing.signal)
         : pruneToolOutputs(join(dataRoot, 'workspaces'), maxAgeMs),
     toolOutputRetentionMs(),
   );
