@@ -3701,7 +3701,12 @@ test('docker workspace polls through transient daemon or container restarts with
       stop: 'Error response from daemon: Container deadbeef is restarting, wait until the container is running\n',
       withReady: false,
     },
-  ]) {
+    ...[
+      'Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?\n',
+      'Error response from daemon: No such container: nod-workspace-daemon-drop\n',
+      'Error response from daemon: an unrecognised engine failure\n',
+    ].map((stop) => ({ initial: 'write EOF\n', stop, withReady: true, stopStarts: false })),
+  ] as { initial: string; stop: string; withReady: boolean; stopStarts?: boolean }[]) {
     let spawns = 0;
     const fakeSpawn: WorkspaceCommandLauncher = () => {
       const attempt = ++spawns;
@@ -3711,7 +3716,8 @@ test('docker workspace polls through transient daemon or container restarts with
       child.stderr = new PassThrough() as never;
       child.kill = () => true;
       setImmediate(() => {
-        child.stdout!.emit('data', '{"type":"ready"}\n');
+        if (attempt === 1 || attempt > 3 || failure.stopStarts !== false)
+          child.stdout!.emit('data', '{"type":"ready"}\n');
         if (attempt <= 3) {
           child.stderr!.emit('data', attempt === 1 ? failure.initial : failure.stop);
           child.emit('close', 1);
