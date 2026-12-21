@@ -6,6 +6,7 @@ import { Plus } from './icons';
 import { reactionEmoji } from '../../shared/emoji';
 import { reactionName } from '../lib/reactions';
 import { Loading } from './ui';
+import './emoji-picker.css';
 
 const EmojiCatalog = lazy(() => import('./emoji-catalog'));
 

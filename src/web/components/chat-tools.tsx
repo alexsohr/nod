@@ -7,6 +7,7 @@ import type { Bot } from '../lib/bots';
 import type { ImagePreview } from './attachment-images';
 import { Button, Dialog, DialogContent, DialogTitle, Notice, SearchField } from './ui';
 import { Search } from './common-icons';
+import './chat-tools.css';
 
 export interface SearchItems {
   files: ImagePreview[];

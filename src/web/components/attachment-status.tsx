@@ -3,6 +3,8 @@ import { ownedArtifactUrl } from '../lib/attachment-url';
 import type { ImagePreview } from './attachment-images';
 import { FileGlyph } from './attachment-glyph';
 import { Button, Skeleton } from './ui';
+import './attachment-status.css';
+import './artifact-drawer.css';
 
 export function PreviewUnavailable({
   item,

@@ -10,6 +10,7 @@ import { newPlanPrompt, scheduleDate, scheduleLabel } from '../lib/schedules';
 import { schedulesPath } from '../lib/schedule-reconciliation';
 import { CalendarClock, Check, ChevronRight, ListChecks } from './common-icons';
 import { Loading, Notice } from './ui';
+import './bot-work.css';
 
 export type WorkView =
   | { kind: 'tasks' }

@@ -21,6 +21,7 @@ import { reuseFile } from './attachment-files';
 import { Button, SearchField, Skeleton } from './ui';
 import { ArrowUpRight } from './icons';
 import type { SearchItems } from './chat-tools';
+import './chat-search.css';
 
 function highlighted(text: string, query: string) {
   const terms = [...new Set(query.match(/[\p{L}\p{N}]+/gu) ?? [])]

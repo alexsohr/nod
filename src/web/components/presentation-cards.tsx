@@ -12,6 +12,7 @@ import { copyContent } from '../lib/clipboard';
 import { CardPickContext, type CardPick } from './card-pick-context';
 import { AlertCircle, Check, ChevronDown, Copy, ExternalLink, PenLine, Send } from './icons';
 import './presentation-cards.css';
+import './action-card.css';
 
 export { CardPickContext, type CardPick };
 

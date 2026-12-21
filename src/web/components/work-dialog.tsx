@@ -18,6 +18,7 @@ import {
   type WorkView,
 } from './bot-work';
 import { useDateFormat } from '../lib/date-format';
+import './work-dialog.css';
 
 function Group({ label, children }: { label: string; children: ReactNode }) {
   return (

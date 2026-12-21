@@ -5,6 +5,7 @@ import { Download, LoaderCircle, Pause, Play, RotateCcw } from './icons';
 import { loadAudioWaveform } from '../lib/audio-waveform';
 import type { ImagePreview } from './attachment-images';
 import { Button } from './ui';
+import './audio-player.css';
 
 function audioTime(seconds: number) {
   const value = Math.max(0, Math.floor(seconds));

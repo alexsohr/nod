@@ -5,6 +5,7 @@ import { ChoiceBadge, ChoiceCopy } from './choice';
 import { AlertCircle, ArrowDown, Check, LoaderCircle, X } from './common-icons';
 import { ServiceLogo } from './service-logo';
 import { Button } from './ui';
+import './action-card.css';
 
 export function ActionCard({
   label,

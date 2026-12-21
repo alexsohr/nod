@@ -5,6 +5,7 @@ import { useClayAvailable } from '../lib/clay-avatar';
 import { ClayAvatar } from './clay-avatar';
 import { CalendarClock, MessageCircle, Users } from './icons';
 import { Button, Dialog, DialogContent, DialogDescription, DialogTitle } from './ui';
+import './meet-nods.css';
 
 const avatars: ClayAvatarConfig[] = [
   { character: 'nod', color: 'pink' },

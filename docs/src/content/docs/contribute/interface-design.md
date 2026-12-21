@@ -27,7 +27,9 @@ A component imports its own style sheet. The sheet then loads with the component
 
 Tests and the build's sign-in page load components in Node, which can't read a style sheet. `scripts/css-imports.mjs` makes each style sheet import an empty module there. Start any Node process that imports a web component with `--import ./scripts/css-imports.mjs`.
 
-Two import lists are exceptions. `src/web/main.tsx` and `src/web/workspace.tsx` import the sheets that the startup screen and chat need before their components load. The order of each list decides which rule wins when two sheets set the same property, so don't reorder them. Don't import a sheet from the `workspace.tsx` list in a second file either, because that changes the order in the build.
+`src/web/main.tsx` is the one exception. It imports the foundation sheets the startup screen needs, including the shared `styles.css`, and their order decides which rule wins, so don't reorder that list.
+
+The build can load a sheet in any order once several components import it. Put each rule in the sheet of the component whose class it styles, and don't let two sheets set the same property on the same element with selectors of equal weight. A rule that changes how a component looks inside another, like a message bubble around an action card, belongs in the outer component's sheet.
 
 ## Color
 

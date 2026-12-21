@@ -20,6 +20,7 @@ import { EditorLink } from './editor-link';
 import { Tooltip } from './tooltip';
 import { useUnmountOnClose } from './unmount-on-close';
 import { isPrimaryModifier, shortcutLabel } from '../lib/navigation';
+import './editor-formatting.css';
 
 const styles = [
   ['paragraph', 'Text', 'T'],

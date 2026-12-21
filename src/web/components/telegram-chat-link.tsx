@@ -4,6 +4,7 @@ import { api, requestAccountVersion } from '../lib/api';
 import { telegramBotUrl, type ChannelSettings } from '../lib/secondary-pages';
 import { ServiceLogo } from './service-logo';
 import { Button } from './ui';
+import './telegram-chat-link.css';
 
 function createTelegramLinks(version: number) {
   let url: string | null = null;

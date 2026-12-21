@@ -9,6 +9,7 @@ import { useArtifactDrawer } from './artifact-context';
 import { useAnalyticsView } from '../hooks/use-analytics-view';
 import { captureAnalytics } from '../lib/analytics';
 import { Button, Notice } from './ui';
+import './message-presentation.css';
 
 export {
   presentationChoices,

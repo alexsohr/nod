@@ -4,6 +4,7 @@ import { Bug, X } from './common-icons';
 import { BrandMark } from './brand';
 import { Button, PopoverPositioner } from './ui';
 import { useUnmountOnClose } from './unmount-on-close';
+import './feedback-discovery.css';
 
 export function FeedbackLauncher({
   onFeedback,

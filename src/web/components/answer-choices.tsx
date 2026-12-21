@@ -9,6 +9,7 @@ import { errorMessage } from '../lib/api';
 import { analyticsForCurrentSession, observeAnalyticsView } from '../lib/analytics';
 import { ChoiceBadge, ChoiceCopy, ChoiceAnswer } from './choice';
 import { PenLine } from './common-icons';
+import './answer-choices.css';
 
 export interface AnswerChoicesProps {
   choices: AnswerChoicesValue;

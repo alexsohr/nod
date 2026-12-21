@@ -14,6 +14,7 @@ import { schedulesPath, uncertainScheduleMutation } from '../lib/schedule-reconc
 import { Check, CircleAlert, Play, Server } from './icons';
 import { ModelFailureFix, modelFailureBlocksRetry, NoticeDetails } from './model-failure';
 import { Button } from './ui';
+import './schedule-run.css';
 
 function runs(count: number) {
   return `${count >= 100 ? '100 or more' : count} ${count === 1 ? 'run' : 'runs'}`;

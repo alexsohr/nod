@@ -9,6 +9,7 @@ import { ArtifactDrawerContext } from './artifact-context';
 import { Button } from './ui';
 import type { Artifact } from '../../shared/contracts';
 import type { AttachmentTrigger, ImagePreview } from './attachment-images';
+import './artifact-drawer.css';
 
 function restoreAttachmentFocus(trigger: AttachmentTrigger | null) {
   if (!trigger?.element.isConnected) return;

@@ -7,6 +7,7 @@ import { Button, Loading, SearchField } from './ui';
 import Select from './select';
 import { Check, Copy, Maximize2, Minimize2, RefreshCw, X } from './icons';
 import './trace-drawer.css';
+import './artifact-drawer.css';
 
 type Block = {
   type: string;

@@ -730,3 +730,11 @@ button.task-status[data-status='needs_you']:hover,
     display: none;
   }
 }
+.work-dialog-task .task-preview {
+  border: 0;
+  background: none;
+}
+.work-dialog-task .task-preview-body {
+  padding: 0;
+  border-top: 0;
+}

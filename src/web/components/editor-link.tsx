@@ -2,6 +2,8 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { Editor } from '@tiptap/core';
 import { safeMessageLink } from '../lib/message-links';
 import { Check, Link2, Unlink, X } from './common-icons';
+import './editor-link.css';
+import './editor-formatting.css';
 
 function linkHref(value: string) {
   const text = value.trim();

@@ -7,6 +7,7 @@ import type { useVoiceRecorder } from '../hooks/use-voice-recorder';
 import { Check, LoaderCircle, Mic, Pause, Play, Trash2, X } from './common-icons';
 import { Button, keepFocusInside, PopoverPositioner, PopoverRoot } from './ui';
 import { ActionMenuItem, ActionMenuPopup, focusMenuItem, useActionMenu } from './action-menu';
+import './voice-recorder.css';
 
 export function MicrophonePicker({
   recorder,

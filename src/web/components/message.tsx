@@ -76,6 +76,8 @@ import type { ImagePreview } from './attachment-images';
 import { CardPickContext, type CardPick } from './card-pick-context';
 import { formatFullDateTime, formatTime, useDateFormat } from '../lib/date-format';
 import { copyContent, selectedText } from '../lib/clipboard';
+import './message-actions.css';
+import './message.css';
 
 const Choices = lazy(() =>
   import('./answer-choices').then(

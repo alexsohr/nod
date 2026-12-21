@@ -41,6 +41,7 @@ import { AudioPlayer, StickerPlayer } from './media-players';
 import { analyticsForCurrentSession, observeAnalyticsView } from '../lib/analytics';
 import { AttachmentVideo } from './attachment-video';
 import { usePresentations } from '../hooks/use-presentations';
+import './artifact-drawer.css';
 
 const minimumWidth = 360;
 const minimumChat = 360;

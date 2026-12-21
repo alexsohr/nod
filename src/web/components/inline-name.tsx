@@ -2,6 +2,7 @@ import { Tooltip } from './tooltip';
 import { useEffect, useRef, useState } from 'react';
 import { Button, Input, Notice } from './ui';
 import { errorMessage } from '../lib/api';
+import './inline-name.css';
 
 export function InlineName({
   value,
