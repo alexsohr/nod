@@ -323,3 +323,11 @@ button.panel-row-head {
   background: var(--color-bg-raised);
   box-shadow: 0 1px 3px var(--shadow-color);
 }
+@media (prefers-reduced-motion: reduce) {
+  .avatar-menu {
+    animation: none;
+  }
+  .new-bot-dialog .notice {
+    animation: none;
+  }
+}

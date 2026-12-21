@@ -82,12 +82,6 @@
   width: 36px;
   padding: 0;
 }
-.recording-preview .audio-player-play {
-  grid-row: auto;
-  align-self: center;
-  width: 32px;
-  height: 32px;
-}
 .recording-preview-position {
   position: relative;
   min-width: 0;
@@ -97,13 +91,6 @@
 .recording-preview-position:has(:focus-visible) {
   outline: 2px solid var(--ring);
   outline-offset: 3px;
-}
-@media (pointer: coarse) and (min-width: 360px) {
-  .voice-recorder-actions > .button-icon,
-  .recording-preview .audio-player-play {
-    width: 44px;
-    height: 44px;
-  }
 }
 @media (prefers-reduced-motion: reduce) {
   .record-button .spin,

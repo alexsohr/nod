@@ -582,8 +582,7 @@
   .app-shell {
     flex-direction: column;
   }
-  .sidebar,
-  .sidebar-rail {
+  .sidebar {
     flex-direction: row;
     width: 100%;
     padding: 8px max(16px, env(safe-area-inset-right, 0px)) 8px
@@ -703,7 +702,6 @@
 @media (prefers-reduced-motion: reduce) {
   .bot-dot,
   .bot-fresh .bot-item,
-  .avatar-menu,
   .panel-row-body,
   .bot-context {
     animation: none;
@@ -738,12 +736,6 @@
   to {
     opacity: 0;
     transform: translate(-50%, -50%) scale(0.98);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .av-changed,
-  .new-bot-dialog .notice {
-    animation: none;
   }
 }
 @keyframes new-bot-fade-out {

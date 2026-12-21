@@ -1,3 +1,9 @@
+.recording-preview .audio-player-play {
+  grid-row: auto;
+  align-self: center;
+  width: 32px;
+  height: 32px;
+}
 .composer-microphone {
   display: inline-flex;
   align-items: center;
@@ -146,6 +152,11 @@
   .voice-recorder-input,
   .recording-preview {
     grid-template-columns: 44px 32px minmax(0, 1fr);
+  }
+  .voice-recorder-actions > .button-icon,
+  .recording-preview .audio-player-play {
+    width: 44px;
+    height: 44px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
