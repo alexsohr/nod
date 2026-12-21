@@ -63,7 +63,7 @@ import {
   type DevtoolsModel,
 } from './browser-fixture.ts';
 import { ownerBrowserCommand, stagedLoginBrowser } from './login-fixture.ts';
-import { fakeComputer, fakeWorkspace } from './runtime-fixtures.ts';
+import { componentProcess, fakeComputer, fakeWorkspace } from './runtime-fixtures.ts';
 import { accessCookie, accessKey } from '../src/server/access.ts';
 import { withFailureLog } from '../src/ports/failure-log.ts';
 
@@ -78,14 +78,6 @@ function deferred<T = void>() {
 }
 
 const interfaceLanes = Math.max(1, Math.min(3, Math.floor(availableParallelism() / 2)));
-const componentProcess = [
-  '--import',
-  'tsx',
-  '--import',
-  './scripts/css-imports.mjs',
-  '--input-type=module',
-];
-
 // Core browser API: ownership and private-capture locks
 
 test(

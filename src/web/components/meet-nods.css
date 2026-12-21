@@ -1,3 +1,28 @@
+.dialog-content.meet-nods {
+  width: min(520px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  overflow: auto;
+  border-radius: 28px;
+  background:
+    linear-gradient(180deg, var(--accent-soft) 0, var(--color-bg-page) 260px) no-repeat,
+    var(--color-bg-page);
+}
+:root[data-theme='dark'] .dialog-content.meet-nods {
+  background:
+    linear-gradient(
+        180deg,
+        color-mix(in srgb, var(--accent-soft) 25%, var(--color-bg-page)) 0,
+        var(--color-bg-page) 260px
+      )
+      no-repeat,
+    var(--color-bg-page);
+}
+.meet-nods .dialog-close {
+  top: 14px;
+  right: 14px;
+  z-index: 1;
+}
 .meet-nods-parade {
   min-height: 115px;
   padding-top: 40px;

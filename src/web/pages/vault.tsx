@@ -14,6 +14,7 @@ import { originLabel } from '../lib/vault-name';
 import { clsx as cn } from 'clsx';
 import { Loading, Notice, SearchField } from '../components/ui';
 import './usage.css';
+import '../components/vault-details.css';
 
 function subtitle(item: VaultListEntry) {
   if (item.kind === 'card')

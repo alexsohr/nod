@@ -7,6 +7,7 @@ import { formatDayLabel, formatTime, useDateFormat, type DateFormat } from '../l
 import { Button, Notice } from './ui';
 import { becauseText } from '../../shared/trust';
 import { vaultActivityTitle, vaultReasons as reasons } from '../../shared/vault-activity';
+import './vault-details.css';
 
 const icons = {
   sign_in: KeyRound,

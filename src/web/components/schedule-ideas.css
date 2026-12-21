@@ -93,3 +93,24 @@
     transition: none;
   }
 }
+.schedule-ideas {
+  display: grid;
+  gap: 12px;
+  margin-top: 24px;
+}
+.schedule-ideas > h2 {
+  margin: 0;
+  color: var(--color-text-tertiary);
+  font-size: var(--text-control);
+  font-weight: 500;
+}
+.schedule-ideas .task-cards {
+  max-width: none;
+}
+.schedule-ideas .task-card {
+  height: 100%;
+  min-height: 0;
+}
+.schedule-empty + .schedule-ideas {
+  margin-top: 24px;
+}

@@ -37,6 +37,7 @@ import { errorMessage } from '../lib/api';
 
 import { isSettingsPage, settingsSections } from '../lib/settings-sections';
 import './account-settings.css';
+import '../pages/usage.css';
 
 const Usage = lazy(() => import('../pages/usage').then((m) => ({ default: m.Usage })));
 const Vault = lazy(() => import('../pages/vault').then((m) => ({ default: m.Vault })));

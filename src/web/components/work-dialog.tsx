@@ -19,6 +19,7 @@ import {
 } from './bot-work';
 import { useDateFormat } from '../lib/date-format';
 import './work-dialog.css';
+import '../pages/tasks.css';
 
 function Group({ label, children }: { label: string; children: ReactNode }) {
   return (

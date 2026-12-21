@@ -14,6 +14,7 @@ import {
   workUsagePath,
 } from './model-targets';
 import './model-choices.css';
+import './models.css';
 
 export function WorkModel({ task }: { task: Task }) {
   const models = useModels();

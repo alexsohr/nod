@@ -15,6 +15,7 @@ import {
 } from './common-icons';
 import { usePageData } from '../hooks/use-page-data';
 import { modelsNeedAttention, type ModelsResponse } from '../../shared/models';
+import '../pages/usage.css';
 
 const plain = (event: MouseEvent) =>
   !(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0);

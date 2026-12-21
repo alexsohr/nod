@@ -12,6 +12,7 @@ import {
   Notice,
 } from './ui';
 import Select from './select';
+import './app-discovery-dialog.css';
 
 const authOptions = [
   { value: 'oauth', label: 'Sign in through your browser' },

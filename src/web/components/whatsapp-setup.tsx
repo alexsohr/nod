@@ -6,6 +6,7 @@ import { Check, LoaderCircle } from './icons';
 import { Checkbox } from './check-controls';
 import { Button, Notice } from './ui';
 import './whatsapp-setup.css';
+import './models.css';
 
 export type WhatsAppSetupStep = 'start' | 'link' | 'linked' | 'hello' | 'done' | 'reconnect';
 

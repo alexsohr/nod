@@ -155,6 +155,12 @@
   cursor: default;
 }
 
+@container (max-width: 600px) {
+  .chat-page .message-actions {
+    display: none;
+  }
+}
+
 @media (max-width: 640px), (hover: none), (pointer: coarse) {
   .chat-page .message-actions {
     display: none;

@@ -3,6 +3,7 @@ import { ArrowUp, Mic, Paperclip } from './common-icons';
 import { BrandMark } from './brand';
 import { Skeleton } from './ui';
 import { readUiPreference } from '../lib/ui-preferences';
+import '../pages/chat.css';
 
 function useElapsed(afterMs: number) {
   const [passed, setPassed] = useState(false);

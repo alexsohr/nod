@@ -101,9 +101,6 @@
     --message-action-space: 24px;
     margin-bottom: 0;
   }
-  .chat-page .message-actions {
-    display: none;
-  }
   .chat-page .message .message-row > .message-bubble.has-reaction {
     margin-bottom: 20px;
   }

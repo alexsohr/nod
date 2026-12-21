@@ -40,6 +40,7 @@ import {
   SearchField,
 } from '../components/ui';
 import './apps.css';
+import '../components/app-connection-dialog.css';
 
 function accountLabel(account: Connection) {
   const identity = connectionIdentity(account);

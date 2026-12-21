@@ -3,6 +3,7 @@ import type { VaultActivity } from '../../shared/contracts';
 import { api, errorMessage } from '../lib/api';
 import { VaultActivityPages } from './vault-activity';
 import { Notice } from './ui';
+import './vault-details.css';
 
 export function VaultSiteAccess({ origin }: { origin: string }) {
   const [activity, setActivity] = useState<VaultActivity | null>(null);

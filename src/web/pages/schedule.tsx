@@ -25,6 +25,7 @@ import { PauseSwitch, ScheduleEditor, useDirectChange } from '../components/plan
 import { Button, Loading, Notice } from '../components/ui';
 import { money } from '../lib/money';
 import { ScheduleCost, ScheduleModel } from '../components/model-choices';
+import './tasks.css';
 
 const instructionNotice = (
   <Notice>Nod needs a complete instruction. Select Edit schedule to review and save it.</Notice>
