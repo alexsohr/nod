@@ -4,7 +4,7 @@ import '../components/bots.css';
 import '../components/desktop-update-toast.css';
 import '../components/integration-card.css';
 import '../components/account-settings.css';
-import '../components/time-picker.css';
+import '../ui/time-picker.css';
 import '../pages/chat.css';
 import '../components/answer-choices.css';
 import '../components/artifact-drawer.css';
@@ -61,22 +61,22 @@ import {
   Skeleton,
   Toggle,
   ToggleGroup,
-} from '../components/ui';
-import { Checkbox, Switch } from '../components/check-controls';
-import Select from '../components/select';
-import { Tabs } from '../components/tabs';
-import { Tooltip } from '../components/tooltip';
-import { ActionMenu, ActionMenuItem } from '../components/action-menu';
-import { SearchPicker } from '../components/search-picker';
-import { TimePicker } from '../components/time-picker';
+} from '../ui/ui';
+import { Checkbox, Switch } from '../ui/check-controls';
+import Select from '../ui/select';
+import { Tabs } from '../ui/tabs';
+import { Tooltip } from '../ui/tooltip';
+import { ActionMenu, ActionMenuItem } from '../ui/action-menu';
+import { SearchPicker } from '../ui/search-picker';
+import { TimePicker } from '../ui/time-picker';
 import { InlineName } from '../components/inline-name';
-import { SettingRow } from '../components/setting-row';
+import { SettingRow } from '../ui/setting-row';
 import { StatementValue } from '../components/statement-value';
 import { ChoiceBadge } from '../components/choice';
 import { TaskMark } from '../components/task-mark';
 import { StatusIcon, statusLabels } from '../components/turn-status';
 import { BrandMark } from '../components/brand';
-import { NodGlyph } from '../components/motion';
+import { NodGlyph } from '../ui/motion';
 import { BotAvatar, NodAvatar } from '../components/bot-avatar';
 import { ActionCard } from '../components/action-card';
 import { IntegrationCard } from '../components/integration-card';
@@ -84,8 +84,8 @@ import { ConnectRow } from '../components/connect-row';
 import { ServiceLogo } from '../components/service-logo';
 import { FileGlyph } from '../components/attachment-glyph';
 import { SetupProgress } from '../components/setup-progress';
-import { ArrowUp } from '../components/core-icons';
-import { Ellipsis, PenLine, Plus, Search, Settings, Trash2 } from '../components/common-icons';
+import { ArrowUp } from '../ui/core-icons';
+import { Ellipsis, PenLine, Plus, Search, Settings, Trash2 } from '../ui/common-icons';
 import { taskLabels } from '../../shared/task-status';
 import type { TaskStatus, TurnStatus } from '../../shared/contracts';
 

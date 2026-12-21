@@ -1,7 +1,7 @@
 import { appPages } from '../../shared/app-links';
 import type { ModelFailureSummary } from '../../shared/model-quota';
-import { CircleAlert, ExternalLink } from './common-icons';
-import { Button } from './ui';
+import { CircleAlert, ExternalLink } from '../ui/common-icons';
+import { Button } from '../ui/ui';
 import './model-failure.css';
 
 export function modelFailureBlocksRetry(failure: ModelFailureSummary | undefined) {

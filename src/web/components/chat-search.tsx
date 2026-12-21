@@ -18,8 +18,8 @@ import { formatDateTime, useDateFormat } from '../lib/date-format';
 import { useArtifactDrawer } from './artifact-context';
 import { ownedArtifactUrl } from '../lib/attachment-url';
 import { reuseFile } from './attachment-files';
-import { Button, SearchField, Skeleton } from './ui';
-import { ArrowUpRight } from './icons';
+import { Button, SearchField, Skeleton } from '../ui/ui';
+import { ArrowUpRight } from '../ui/icons';
 import type { SearchItems } from './chat-tools';
 import './chat-search.css';
 

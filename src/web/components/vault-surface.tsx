@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronLeft, CreditCard, Globe } from './icons';
+import { ChevronLeft, CreditCard, Globe } from '../ui/icons';
 import type { VaultEntry } from '../../shared/contracts';
-import { Button } from './ui';
+import { Button } from '../ui/ui';
 import { apiResponse } from '../lib/api';
 
 export function VaultEntryIcon({ entry, size = 20 }: { entry: VaultEntry; size?: number }) {

@@ -6,8 +6,8 @@ import {
   type AnalyticsSurvey,
 } from '../lib/analytics';
 import { BrandMark } from './brand';
-import { X } from './icons';
-import { Button } from './ui';
+import { X } from '../ui/icons';
+import { Button } from '../ui/ui';
 import './survey-card.css';
 
 function withBrand(text: string) {

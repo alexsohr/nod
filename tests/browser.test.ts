@@ -10866,7 +10866,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
       const { createElement, act } = await import('react');
       const { createRoot } = await import('react-dom/client');
-      const { SearchPicker } = await import('./src/web/components/search-picker.tsx');
+      const { SearchPicker } = await import('./src/web/ui/search-picker.tsx');
       const selected = [];
       const root = createRoot(document.getElementById('root'));
       const tick = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
@@ -10972,7 +10972,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       globalThis.fetch = async path => { throw new Error('Unexpected request: ' + path); };
       const { createElement: h, act } = await import('react');
       const { createRoot } = await import('react-dom/client');
-      const { Button } = await import('./src/web/components/ui.tsx');
+      const { Button } = await import('./src/web/ui/ui.tsx');
       const root = createRoot(document.querySelector('#root'));
       const render = content => act(async () => root.render(content));
       const key = (node, key) => act(async () => node.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })));

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { NodGlyph } from './motion';
+import { NodGlyph } from '../ui/motion';
 import { desktopRuntimeAvailable } from '../lib/desktop';
 import './setup-progress.css';
 

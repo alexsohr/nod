@@ -7,7 +7,7 @@ import { botsChanged, toast, type Bot } from '../lib/bots';
 import { useClayAvailable } from '../lib/clay-avatar';
 import { useModels } from '../hooks/use-models';
 import { modelOf } from './model-targets';
-import { Pencil, ChevronRight } from './icons';
+import { Pencil, ChevronRight } from '../ui/icons';
 import { NodAvatar, BotAvatar } from './bot-avatar';
 import { ClayAvatarDialog } from './clay-avatar-dialog';
 import {
@@ -19,8 +19,8 @@ import {
   Input,
   Loading,
   Notice,
-} from './ui';
-import { Tabs } from './tabs';
+} from '../ui/ui';
+import { Tabs } from '../ui/tabs';
 import { PanelWork, type WorkView } from './bot-work';
 import { RemoveBotDialog } from './remove-bot-dialog';
 import './bot-settings.css';

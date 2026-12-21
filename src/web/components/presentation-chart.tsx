@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import type { Presentation } from '../../shared/presentation';
 import { shorten } from '../../shared/text.ts';
-import { Toggle, ToggleGroup } from './ui';
+import { Toggle, ToggleGroup } from '../ui/ui';
 import './presentation-chart.css';
 
 type ChartVisual = Extract<Presentation, { type: 'chart' }>;

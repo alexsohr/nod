@@ -8,8 +8,8 @@ import {
 import { ConnectRow, SignInActions, signInIssue } from '../../../components/connect-row';
 import { ServiceLogo } from '../../../components/service-logo';
 import { AppAccountManager } from '../../../components/app-account-manager';
-import { Rise } from '../../../components/motion';
-import { Button } from '../../../components/ui';
+import { Rise } from '../../../ui/motion';
+import { Button } from '../../../ui/ui';
 import { usePageData } from '../../../hooks/use-page-data';
 import { useAppSignIn } from '../../../hooks/use-app-sign-in';
 import { api, errorMessage } from '../../../lib/api';

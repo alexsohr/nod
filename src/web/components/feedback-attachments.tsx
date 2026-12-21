@@ -1,4 +1,4 @@
-import { Tooltip } from './tooltip';
+import { Tooltip } from '../ui/tooltip';
 import {
   useEffect,
   useId,
@@ -25,7 +25,7 @@ import {
   Trash2,
   Undo2,
   X,
-} from './icons';
+} from '../ui/icons';
 import { feedbackLimits } from '../../shared/feedback';
 import {
   feedbackAnnotationColors as annotationColors,
@@ -36,7 +36,15 @@ import {
   type FeedbackMark as Mark,
   type FeedbackPoint as Point,
 } from '../lib/feedback-attachment';
-import { AlertDialog, Button, Dialog, DialogContent, DialogTitle, Toggle, ToggleGroup } from './ui';
+import {
+  AlertDialog,
+  Button,
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  Toggle,
+  ToggleGroup,
+} from '../ui/ui';
 import { isPrimaryModifier } from '../lib/navigation';
 import './feedback-attachments.css';
 

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import Markdown from 'react-markdown';
 import type { PrivacyNoticeResponse } from '../../shared/privacy';
 import { BrandMark } from '../components/brand';
-import { Button, Loading, Notice } from '../components/ui';
+import { Button, Loading, Notice } from '../ui/ui';
 import './privacy.css';
 
 export function Privacy() {

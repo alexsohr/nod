@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Link2 } from './icons';
+import { Link2 } from '../ui/icons';
 import { api, errorMessage } from '../lib/api';
 import {
   Button,
@@ -10,8 +10,8 @@ import {
   Field,
   Input,
   Notice,
-} from './ui';
-import Select from './select';
+} from '../ui/ui';
+import Select from '../ui/select';
 import './app-discovery-dialog.css';
 
 const authOptions = [

@@ -9,12 +9,12 @@ import {
   useRef,
   useState,
 } from 'react';
-import { ArrowUpRight } from './icons';
+import { ArrowUpRight } from '../ui/icons';
 import type { AccountControls, AccountTab } from './account-menu';
-import { Switch } from './check-controls';
-import { Button, Dialog, DialogContent, DialogDescription, DialogTitle, Notice } from './ui';
+import { Switch } from '../ui/check-controls';
+import { Button, Dialog, DialogContent, DialogDescription, DialogTitle, Notice } from '../ui/ui';
 import { DataSharing } from './data-sharing';
-import { SettingRow } from './setting-row';
+import { SettingRow } from '../ui/setting-row';
 import { LocalFilesSettings } from './local-files-settings';
 import { ChromeBrowserSettings } from './chrome-browser-settings';
 import { ComputerUseSettings } from './computer-use-settings';

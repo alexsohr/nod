@@ -1,6 +1,6 @@
 import { plainText } from '../shared/plain-text';
 import { lazy, Suspense, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft } from './components/common-icons';
+import { ArrowLeft } from './ui/common-icons';
 import { ChatTop, BotNav, PanelProvider, NewBotDialog, Toasts, newBot } from './components/bots';
 import {
   ChatBots,
@@ -15,7 +15,7 @@ import type { useAppState } from './hooks/use-app-state';
 import type { Artifact } from '../shared/contracts';
 import { useChatUnread } from './hooks/use-chat-unread';
 import { usePageData } from './hooks/use-page-data';
-import { Button, Notice } from './components/ui';
+import { Button, Notice } from './ui/ui';
 import { ChatSkeleton } from './components/startup';
 import { Sidebar } from './components/sidebar';
 import { PageHeader } from './components/page-title';

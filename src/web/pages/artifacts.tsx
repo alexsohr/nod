@@ -7,7 +7,7 @@ import {
 } from '../../shared/attachment-kind';
 import type { Artifact, ArtifactEntry, ArtifactVersion } from '../../shared/contracts';
 import type { Bot } from '../lib/bots';
-import { ActionMenu, ActionMenuItem } from '../components/action-menu';
+import { ActionMenu, ActionMenuItem } from '../ui/action-menu';
 import { useArtifactDrawer } from '../components/artifact-context';
 import { ArtifactWorkspace } from '../components/artifact-workspace';
 import { AttachTargets } from '../components/file-actions';
@@ -25,7 +25,7 @@ import {
   Presentation,
   Trash2,
   type IconComponent,
-} from '../components/icons';
+} from '../ui/icons';
 import {
   AlertDialog,
   Button,
@@ -36,7 +36,7 @@ import {
   SearchField,
   Toggle,
   ToggleGroup,
-} from '../components/ui';
+} from '../ui/ui';
 import { usePageData } from '../hooks/use-page-data';
 import { api, errorMessage } from '../lib/api';
 import { attachmentKind } from '../lib/attachment-kind';

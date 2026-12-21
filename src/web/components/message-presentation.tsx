@@ -4,11 +4,11 @@ import { ApiError, errorMessage } from '../lib/api';
 import { botPath, ChatBots } from '../lib/bots';
 import { navigate } from '../lib/navigation';
 import { presentationSchema, type Presentation } from '../../shared/presentation';
-import { ArrowRight, Check, ChevronDown, ExternalLink, LoaderCircle, Maximize2 } from './icons';
+import { ArrowRight, Check, ChevronDown, ExternalLink, LoaderCircle, Maximize2 } from '../ui/icons';
 import { useArtifactDrawer } from './artifact-context';
 import { useAnalyticsView } from '../hooks/use-analytics-view';
 import { captureAnalytics } from '../lib/analytics';
-import { Button, Notice } from './ui';
+import { Button, Notice } from '../ui/ui';
 import './message-presentation.css';
 
 export {

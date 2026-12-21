@@ -27,12 +27,12 @@ import {
   Settings,
   X,
   type IconComponent,
-} from './common-icons';
-import { Tooltip } from './tooltip';
+} from '../ui/common-icons';
+import { Tooltip } from '../ui/tooltip';
 import { NodAvatar, BotAvatar } from './bot-avatar';
 import { LiveLine } from './live-line';
 import { sidebarItems } from '../lib/navigation';
-import { Button, Dialog, DialogContent, DialogTitle, Loading } from './ui';
+import { Button, Dialog, DialogContent, DialogTitle, Loading } from '../ui/ui';
 import { sortSchedules, sortWork, type WorkView } from './bot-work';
 import { RemoveBotDialog } from './remove-bot-dialog';
 import { usePageData } from '../hooks/use-page-data';

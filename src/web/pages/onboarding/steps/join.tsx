@@ -6,10 +6,10 @@ import {
   type OnboardingProfile,
 } from '../../../../shared/onboarding';
 import { onboardingPersonProperties } from '../../../../shared/onboarding-analytics';
-import { ArrowUpRight } from '../../../components/icons';
+import { ArrowUpRight } from '../../../ui/icons';
 import { ServiceLogo } from '../../../components/service-logo';
-import { Checkbox } from '../../../components/check-controls';
-import { Input } from '../../../components/ui';
+import { Checkbox } from '../../../ui/check-controls';
+import { Input } from '../../../ui/ui';
 import { api, errorMessage } from '../../../lib/api';
 import { analyticsForCurrentSession, captureAnalytics } from '../../../lib/analytics';
 import type { StepProps } from '..';

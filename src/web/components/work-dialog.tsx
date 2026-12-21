@@ -7,8 +7,8 @@ import { ScheduleDetail, ScheduleRow } from '../pages/schedule';
 import { TaskCard } from '../pages/tasks';
 import { NewPlan } from './plan-controls';
 import { ScheduleIdeas } from './schedule-ideas';
-import { ChevronDown, ChevronLeft } from './icons';
-import { Dialog, DialogContent, DialogDescription, DialogTitle, Loading, Notice } from './ui';
+import { ChevronDown, ChevronLeft } from '../ui/icons';
+import { Dialog, DialogContent, DialogDescription, DialogTitle, Loading, Notice } from '../ui/ui';
 import {
   StatusPill,
   WorkRow,

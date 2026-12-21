@@ -12,7 +12,7 @@ import { botIdOf } from './lib/bots';
 import { useAppState } from './hooks/use-app-state';
 import { prefetchPageData } from './hooks/use-page-data';
 import { useBrowserNotifications } from './hooks/use-browser-notifications';
-import { Button, Notice } from './components/controls';
+import { Button, Notice } from './ui/controls';
 import { SetupProgress } from './components/setup-progress';
 import { ServerAccess } from './components/server-access';
 import { ChromeActivityBanner } from './components/chrome-activity-banner';

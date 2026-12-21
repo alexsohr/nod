@@ -1,6 +1,6 @@
-import { Tooltip } from './tooltip';
+import { Tooltip } from '../ui/tooltip';
 import { useEffect, useRef, useState } from 'react';
-import { Button, Input, Notice } from './ui';
+import { Button, Input, Notice } from '../ui/ui';
 import { errorMessage } from '../lib/api';
 import './inline-name.css';
 

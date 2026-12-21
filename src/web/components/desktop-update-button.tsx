@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Tooltip } from '@base-ui/react/tooltip';
-import { ArrowUp } from './core-icons';
+import { ArrowUp } from '../ui/core-icons';
 import {
   type DesktopUpdateStatus,
   desktopUpdateStatus,

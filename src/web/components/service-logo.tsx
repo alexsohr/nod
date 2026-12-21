@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link2 } from './common-icons';
+import { Link2 } from '../ui/common-icons';
 import { integrationServiceIds } from '../../shared/integrations.ts';
 import './service-logo.css';
 
