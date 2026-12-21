@@ -38,6 +38,7 @@ import {
 } from '../lib/feedback-attachment';
 import { AlertDialog, Button, Dialog, DialogContent, DialogTitle, Toggle, ToggleGroup } from './ui';
 import { isPrimaryModifier } from '../lib/navigation';
+import './feedback-attachments.css';
 
 type Bounds = { x: number; y: number; width: number; height: number };
 type Corner = 'nw' | 'ne' | 'sw' | 'se';

@@ -52,14 +52,7 @@ const CreateBotDialog = lazy(() =>
 const BotPanelContent = lazy(() =>
   import('./bot-settings').then((m) => ({ default: m.BotPanelContent })),
 );
-const WorkDialog = lazy(() =>
-  Promise.all([
-    import('./work-dialog'),
-    import.meta.env?.SSR === false && import('../pages/tasks.css'),
-    import.meta.env?.SSR === false && import('./models.css'),
-    import.meta.env?.SSR === false && import('./workspace-command.css'),
-  ]).then(([m]) => m),
-);
+const WorkDialog = lazy(() => import('./work-dialog'));
 
 function plain(event: MouseEvent) {
   return !(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0);

@@ -49,6 +49,7 @@ import type { StepProps } from '..';
 import { Rise } from '../../../components/motion';
 import { Bubble, Footer, Messages, useReveal, type RevealStep } from '../motion';
 import { desktopRuntimeAvailable } from '../../../lib/desktop';
+import './brain.css';
 
 const sequence: RevealStep[] = [{ typing: 450 }, { wait: 200 }, { wait: 300 }];
 

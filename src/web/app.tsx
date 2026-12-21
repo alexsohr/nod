@@ -61,9 +61,7 @@ const Privacy = lazy(() => import('./pages/privacy').then((m) => ({ default: m.P
 const Onboarding = lazy(() => import('./pages/onboarding/entry'));
 const AccountSettings = lazy(() => import('./pages/settings'));
 const SurveyCard = lazy(() =>
-  Promise.all([import('./components/survey-card'), import('./components/survey-card.css')]).then(
-    ([m]) => ({ default: m.SurveyCard }),
-  ),
+  import('./components/survey-card').then((m) => ({ default: m.SurveyCard })),
 );
 
 function replayingOnboarding(path: string) {

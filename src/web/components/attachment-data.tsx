@@ -84,6 +84,7 @@ const WorkflowCanvas = lazy(() => import('./n8n-canvas'));
 const numberLike = /^[-+(]?[$€£¥]?\s?\d[\d,.\s]*%?\)?(?:\s?[$€£¥]|\s?[A-Z]{3})?$/;
 
 import { PreviewLoading, PreviewUnavailable } from './attachment-status';
+import './artifact-preview.css';
 export { PreviewLoading, PreviewUnavailable };
 
 function SpreadsheetLink({ href }: { href: string }) {

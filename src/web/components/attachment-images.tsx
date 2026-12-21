@@ -10,6 +10,7 @@ import { useArtifactDrawer } from './artifact-context';
 import { StickerPlayer } from './media-players';
 import { AttachmentVideo } from './attachment-video';
 import { Button } from './ui';
+import './attachment-images.css';
 
 export interface ImagePreview {
   id: string;

@@ -40,6 +40,7 @@ import { post, errorMessage } from '../lib/api';
 import { ScheduleRow } from './schedule';
 import { ScheduleIdeas } from '../components/schedule-ideas';
 import { WorkModel } from '../components/model-choices';
+import './tasks.css';
 
 const icons = {
   queued: Clock,

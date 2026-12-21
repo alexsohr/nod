@@ -90,6 +90,7 @@ import {
   SearchField,
 } from './ui';
 import Select from './select';
+import './models.css';
 
 const listsPrices = (provider: ModelProvider) =>
   provider === 'openrouter' || provider === 'hostinger' || provider === 'bifrost';

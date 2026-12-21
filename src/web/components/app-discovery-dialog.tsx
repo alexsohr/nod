@@ -18,6 +18,7 @@ import {
   Loading,
   Notice,
 } from './ui';
+import './app-discovery-dialog.css';
 
 type Discovery = {
   name: string;

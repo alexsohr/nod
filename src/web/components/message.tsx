@@ -55,13 +55,7 @@ import {
   remarkLinkDestinations,
 } from '../lib/markdown';
 import { nextReaction, reactionName } from '../lib/reactions';
-const SetupActions = lazy(() =>
-  Promise.all([
-    import('./setup-link'),
-    import.meta.env?.SSR === false && import('./app-discovery-dialog.css'),
-    import.meta.env?.SSR === false && import('./app-connection-dialog.css'),
-  ]).then(([m]) => ({ default: m.SetupActions })),
-);
+const SetupActions = lazy(() => import('./setup-link').then((m) => ({ default: m.SetupActions })));
 import { TelegramChatLink, useTelegramChatUrl } from './telegram-chat-link';
 import { loadAttachmentStyles, messageFiles } from './attachment-files';
 

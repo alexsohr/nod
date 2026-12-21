@@ -46,33 +46,10 @@ import './components/artifact-drawer.css';
 
 const Chat = lazy(() => import('./pages/chat').then((m) => ({ default: m.Chat })));
 const BotChat = lazy(() => import('./pages/bot-chat').then((m) => ({ default: m.BotChat })));
-const Apps = lazy(() =>
-  Promise.all([
-    import('./pages/apps'),
-    import('./components/app-discovery-dialog.css'),
-    import('./components/app-connection-dialog.css'),
-    import('./components/app-account-manager.css'),
-    import('./pages/apps.css'),
-    import('./components/integration-card.css'),
-  ]).then(([m]) => ({ default: m.Apps })),
-);
-const Channels = lazy(() =>
-  Promise.all([
-    import('./pages/channels'),
-    import('./components/app-account-manager.css'),
-    import('./pages/channels.css'),
-    import('./components/integration-card.css'),
-  ]).then(([m]) => ({ default: m.Channels })),
-);
+const Apps = lazy(() => import('./pages/apps').then((m) => ({ default: m.Apps })));
+const Channels = lazy(() => import('./pages/channels').then((m) => ({ default: m.Channels })));
 const Artifacts = lazy(() => import('./pages/artifacts').then((m) => ({ default: m.Artifacts })));
-const Scheduled = lazy(() =>
-  Promise.all([
-    import('./pages/tasks'),
-    import('./pages/tasks.css'),
-    import('./components/models.css'),
-    import('./components/workspace-command.css'),
-  ]).then(([m]) => ({ default: m.Scheduled })),
-);
+const Scheduled = lazy(() => import('./pages/tasks').then((m) => ({ default: m.Scheduled })));
 const PreparedWork = lazy(() =>
   import('./pages/prepared').then((m) => ({ default: m.PreparedWork })),
 );

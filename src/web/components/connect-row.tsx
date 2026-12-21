@@ -3,6 +3,7 @@ import type { useAppSignIn } from '../hooks/use-app-sign-in';
 import { desktopLinksAvailable } from '../lib/desktop';
 import { clsx as cn } from 'clsx';
 import { Button } from './ui';
+import './connect-row.css';
 
 type SignIn = ReturnType<typeof useAppSignIn>;
 

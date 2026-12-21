@@ -1,11 +1,6 @@
-import { accessReady } from './bootstrap';
-import { configureAnalytics } from './lib/analytics';
-import { sessionStore } from './lib/session';
-import { StrictMode } from 'react';
-import { createRoot } from 'react-dom/client';
-import { App, loadWorkspace } from './app';
-import { AppRoot } from './components/app-boundary';
 import './components/dialog.css';
+import './components/motion.css';
+import './components/setup-progress.css';
 import './styles.css';
 import './components/tabs.css';
 import './components/model-failure.css';
@@ -18,6 +13,13 @@ import './components/connect-row.css';
 import './components/search-picker.css';
 import './components/action-menu.css';
 import './components/tooltip.css';
+import { accessReady } from './bootstrap';
+import { configureAnalytics } from './lib/analytics';
+import { sessionStore } from './lib/session';
+import { StrictMode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { App, loadWorkspace } from './app';
+import { AppRoot } from './components/app-boundary';
 
 let client: typeof import('./lib/analytics-client') | undefined;
 let surveysReady = false;

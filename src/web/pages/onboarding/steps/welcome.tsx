@@ -6,6 +6,7 @@ import { appPages } from '../../../../shared/app-links';
 import { desktopRuntimeAvailable } from '../../../lib/desktop';
 import { legalLinks } from '../../../../shared/onboarding';
 import type { StepProps } from '..';
+import './welcome.css';
 
 function differentiators(local: boolean) {
   return [

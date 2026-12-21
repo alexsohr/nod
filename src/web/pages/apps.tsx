@@ -39,6 +39,7 @@ import {
   Notice,
   SearchField,
 } from '../components/ui';
+import './apps.css';
 
 function accountLabel(account: Connection) {
   const identity = connectionIdentity(account);

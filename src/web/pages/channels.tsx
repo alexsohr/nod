@@ -36,6 +36,8 @@ import {
   Loading,
   Notice,
 } from '../components/ui';
+import './channels.css';
+import '../components/app-account-manager.css';
 
 const providers = [
   {

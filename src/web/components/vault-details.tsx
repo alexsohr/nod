@@ -27,6 +27,7 @@ import {
   Loading,
   Notice,
 } from './ui';
+import './vault-details.css';
 
 function hasChanges(form: HTMLFormElement, details: VaultEntryDetails) {
   const data = new FormData(form);

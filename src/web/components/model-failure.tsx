@@ -2,6 +2,7 @@ import { appPages } from '../../shared/app-links';
 import type { ModelFailureSummary } from '../../shared/model-quota';
 import { CircleAlert, ExternalLink } from './common-icons';
 import { Button } from './ui';
+import './model-failure.css';
 
 export function modelFailureBlocksRetry(failure: ModelFailureSummary | undefined) {
   return ['credits_depleted', 'sign_in', 'zero_quota'].includes(failure?.kind ?? '');

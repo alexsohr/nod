@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEve
 import type { Presentation } from '../../shared/presentation';
 import { shorten } from '../../shared/text.ts';
 import { Toggle, ToggleGroup } from './ui';
+import './presentation-chart.css';
 
 type ChartVisual = Extract<Presentation, { type: 'chart' }>;
 type Series = ChartVisual['series'][number];

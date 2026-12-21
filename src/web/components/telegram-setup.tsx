@@ -4,6 +4,7 @@ import { QRCodeSVG } from 'qrcode.react';
 import type { ChannelSetupSummary } from '../../shared/contracts';
 import { telegramState } from '../hooks/use-channel-settings';
 import { Button, Field, Input, Notice } from './ui';
+import './telegram-setup.css';
 
 export function TelegramLink({
   url,

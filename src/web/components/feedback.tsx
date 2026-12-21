@@ -39,6 +39,8 @@ import { FeedbackAttachments } from './feedback-attachments';
 import { FeedbackDiagnostics, feedbackReportData } from './feedback-diagnostics';
 import { FeedbackEditor, type FeedbackEditorHandle } from './feedback-editor';
 import { Button, Dialog, DialogContent, DialogTitle } from './ui';
+import './feedback.css';
+import './editor-formatting.css';
 
 const categories = [
   { id: 'bug', title: 'Bug', icon: Bug },

@@ -13,6 +13,7 @@ import { VaultImportDialog } from '../components/vault-import-dialog';
 import { originLabel } from '../lib/vault-name';
 import { clsx as cn } from 'clsx';
 import { Loading, Notice, SearchField } from '../components/ui';
+import './usage.css';
 
 function subtitle(item: VaultListEntry) {
   if (item.kind === 'card')

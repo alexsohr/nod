@@ -3,6 +3,7 @@ import { Check, X } from './common-icons';
 import type { VaultListEntry } from '../../shared/contracts';
 import { pageDataCache } from '../lib/page-data-cache';
 import { Button } from './ui';
+import './private-entry.css';
 
 const VaultItemForm = lazy(() =>
   import('./vault-item-form').then((m) => ({ default: m.VaultItemForm })),

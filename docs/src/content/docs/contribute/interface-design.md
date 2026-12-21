@@ -21,7 +21,13 @@ Chat is the main work area. Tasks, schedules, apps, channels and the Vault suppo
 | Show a state with an icon or text, plus its color       | Let color alone carry a state or a safety decision      |
 | Keep statuses, tabs and navigation items clear controls | Style controls as marketing capsules                    |
 
-Use CSS classes for the web interface. Nod imports the Tailwind Preflight reset. The build does not generate utility classes. Keep the styles for each feature with its components. When you load a dialog on demand, load its style sheet at the same time.
+Use CSS classes for the web interface. Nod imports the Tailwind Preflight reset. The build does not generate utility classes. Keep the styles for each feature with its components.
+
+A component imports its own style sheet. The sheet then loads with the component, including a dialog you load on demand, and leaves the build when you delete the component. If a component uses classes from another component's sheet, import that sheet in it too.
+
+Tests and the build's sign-in page load components in Node, which can't read a style sheet. `scripts/css-imports.mjs` makes each style sheet import an empty module there. Start any Node process that imports a web component with `--import ./scripts/css-imports.mjs`.
+
+Two import lists are exceptions. `src/web/main.tsx` and `src/web/workspace.tsx` import the sheets that the startup screen and chat need before their components load. The order of each list decides which rule wins when two sheets set the same property, so don't reorder them. Don't import a sheet from the `workspace.tsx` list in a second file either, because that changes the order in the build.
 
 ## Color
 

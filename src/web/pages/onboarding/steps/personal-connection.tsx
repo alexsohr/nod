@@ -18,6 +18,7 @@ import { connectionGroups, connectionIssue, removeConnection } from '../../../li
 import type { StepProps } from '..';
 import { Bubble, Footer, Messages, useReveal } from '../motion';
 import { ComposioMark, connectionSequence } from './connection-preview';
+import './personal-connection.css';
 
 type PersonalProvider =
   (typeof onboardingEmailProviders)[number] | (typeof onboardingCalendarProviders)[number];

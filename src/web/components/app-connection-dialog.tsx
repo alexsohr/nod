@@ -3,6 +3,7 @@ import { ExternalLink } from './icons';
 import { NodGlyph } from './motion';
 import { ServiceLogo } from './service-logo';
 import { Button, Dialog, DialogContent, DialogDescription, DialogTitle } from './ui';
+import './app-connection-dialog.css';
 
 export type AppSignIn = {
   service: string;

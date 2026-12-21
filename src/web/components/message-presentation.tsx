@@ -24,10 +24,7 @@ const ConnectApps = lazy(() =>
 );
 const Booking = lazy(() => import('./presentation-booking').then((m) => ({ default: m.Booking })));
 const PresentationChart = lazy(() =>
-  Promise.all([
-    import('./presentation-chart'),
-    import.meta.env?.SSR === false && import('./presentation-chart.css'),
-  ]).then(([m]) => ({ default: m.PresentationChart })),
+  import('./presentation-chart').then((m) => ({ default: m.PresentationChart })),
 );
 const Flights = lazy(() => import('./presentation-travel').then((m) => ({ default: m.Flights })));
 const Seats = lazy(() => import('./presentation-travel').then((m) => ({ default: m.Seats })));

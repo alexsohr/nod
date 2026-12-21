@@ -24,6 +24,7 @@ import {
   Input,
   Notice,
 } from './ui';
+import './app-account-manager.css';
 
 function accountLabel(account: Connection) {
   const identity = connectionIdentity(account);

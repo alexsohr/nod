@@ -25,14 +25,7 @@ import { PanelWork, type WorkView } from './bot-work';
 import { RemoveBotDialog } from './remove-bot-dialog';
 
 const EmojiCatalog = lazy(() => import('./emoji-catalog'));
-const BotModel = lazy(() =>
-  Promise.all([
-    import('./model-choices'),
-    import.meta.env?.SSR === false && import('./models.css'),
-  ]).then(([m]) => ({
-    default: m.BotModel,
-  })),
-);
+const BotModel = lazy(() => import('./model-choices').then((m) => ({ default: m.BotModel })));
 function NodModelName() {
   const models = useModels();
   const data = models.data;

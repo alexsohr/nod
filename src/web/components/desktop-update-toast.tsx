@@ -8,6 +8,7 @@ import {
   subscribeDesktopUpdateStatus,
 } from '../lib/desktop';
 import { Button } from './controls';
+import './desktop-update-toast.css';
 
 const DESKTOP_DOWNLOAD_URL = 'https://nod.n8n.io/docs/get-started/install-desktop/';
 

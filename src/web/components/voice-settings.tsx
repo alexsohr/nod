@@ -29,6 +29,7 @@ import {
   Toggle,
   ToggleGroup,
 } from './ui';
+import './voice-settings.css';
 
 interface SpeechSettings {
   transcription: boolean;

@@ -6,6 +6,7 @@ import { Button } from '../../../components/ui';
 import { desktopSettingsAvailable } from '../../../lib/desktop';
 import type { StepProps } from '..';
 import { Bubble, Footer, Messages, useReveal, type RevealStep } from '../motion';
+import './notifications.css';
 
 type Choice = {
   on: boolean;

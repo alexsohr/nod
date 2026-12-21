@@ -1,4 +1,3 @@
-import './n8n-canvas.css';
 import {
   useCallback,
   useEffect,
@@ -39,6 +38,7 @@ import { formatNumber } from '../lib/date-format';
 import { safeMessageLink } from '../lib/message-links';
 import { CodeView } from './attachment-code';
 import { Button } from './ui';
+import './n8n-canvas.css';
 
 type Category = 'trigger' | 'ai' | 'flow' | 'code' | 'http' | 'other';
 type WorkflowNode = {

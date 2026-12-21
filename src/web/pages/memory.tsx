@@ -80,6 +80,7 @@ import {
 } from '../lib/date-format';
 import { clsx as cn } from 'clsx';
 import { isPrimaryModifier } from '../lib/navigation';
+import './memory.css';
 
 type Stage = MemoryStatus | 'archive' | 'skills';
 type Selection =

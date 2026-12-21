@@ -16,6 +16,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from './ui';
+import './data-sharing.css';
 
 const detailsUrl = 'https://nod.n8n.io/docs/trust/privacy/';
 

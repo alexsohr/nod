@@ -36,22 +36,10 @@ import { captureAnalytics, type AnalyticsProperties } from '../lib/analytics';
 import { errorMessage } from '../lib/api';
 
 import { isSettingsPage, settingsSections } from '../lib/settings-sections';
+import './account-settings.css';
 
-const Usage = lazy(() =>
-  Promise.all([
-    import('../pages/usage'),
-    import('../pages/usage.css'),
-    import('./workspace-command.css'),
-    import('./vault-details.css'),
-  ]).then(([m]) => ({ default: m.Usage })),
-);
-const Vault = lazy(() =>
-  Promise.all([
-    import('../pages/vault'),
-    import('../pages/usage.css'),
-    import('./vault-details.css'),
-  ]).then(([m]) => ({ default: m.Vault })),
-);
+const Usage = lazy(() => import('../pages/usage').then((m) => ({ default: m.Usage })));
+const Vault = lazy(() => import('../pages/vault').then((m) => ({ default: m.Vault })));
 
 export function AccountSettings({
   account,

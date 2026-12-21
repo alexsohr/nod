@@ -1,6 +1,3 @@
-@import './attachment-images.css';
-@import './artifact-preview.css';
-
 .message-attachments:has(.attachment-cards) {
   display: block;
 }

@@ -6,6 +6,7 @@ import { integrationMetadata } from '../../shared/integrations';
 import { Checkbox } from './check-controls';
 import { Button } from './ui';
 import { Tabs } from './tabs';
+import './feedback-diagnostics.css';
 
 type ReportRecord = Record<string, unknown>;
 

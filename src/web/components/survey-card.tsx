@@ -8,6 +8,7 @@ import {
 import { BrandMark } from './brand';
 import { X } from './icons';
 import { Button } from './ui';
+import './survey-card.css';
 
 function withBrand(text: string) {
   return text.split(/\b(Nod)\b/).map((part, index) =>
