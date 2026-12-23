@@ -16,7 +16,13 @@ import type { MessagingTransport } from '../src/ports/messaging.ts';
 import type { SpeechProvider } from '../src/ports/speech.ts';
 import type { MessagingAttachment } from '../src/ports/messaging.ts';
 import { createLedger } from '../src/server/ledger.ts';
-import { componentProcess, fakeComputer, fakeWorkspace } from './runtime-fixtures.ts';
+import {
+  componentProcess,
+  fakeComputer,
+  fakeRealtime,
+  fakeWorkspace,
+  speakRealtime,
+} from './runtime-fixtures.ts';
 import { createPostHogAnalytics } from '../src/providers/posthog/analytics.ts';
 import { posthogConfig } from '../src/shared/analytics.ts';
 import { accessCookie } from '../src/server/access.ts';
@@ -361,39 +367,26 @@ test('input preparation reuses cloud transcription and preserves an explicit loc
   assert.equal((await app.inject('/api/speech')).json().transcription, true);
 });
 
-test('OpenAI previews preserve configured voices and enforce the selected speech model', async (t) => {
-  const requests: unknown[] = [];
-  let keyRequests = 0;
-  const endpoint = Fastify();
-  endpoint.post('/v1/audio/speech', async (request, reply) => {
-    assert.equal(request.headers.authorization, 'Bearer synthetic-speech-key');
-    requests.push(request.body);
-    return reply.type('audio/ogg').send(Buffer.from('synthetic-preview'));
-  });
-  const origin = await endpoint.listen({ host: '127.0.0.1', port: 0 });
-  t.after(() => endpoint.close());
-  for (const [model, configuredVoice, expectedVoice] of [
-    ['gpt-4o-mini-tts', 'alloy', 'alloy'],
-    ['tts-1', 'alloy', 'alloy'],
-    ['tts-1-hd', 'alloy', 'alloy'],
-    ['gpt-4o-mini-tts', '', 'coral'],
+test('OpenAI previews move retired speech models and voices to supported ones', async (t) => {
+  const realtime = await fakeRealtime(speakRealtime);
+  t.after(() => realtime.close());
+  for (const [model, configuredVoice, expectedModel, expectedVoice] of [
+    ['gpt-4o-mini-tts', 'alloy', 'gpt-realtime-2.1-mini', 'alloy'],
+    ['tts-1-hd', 'nova', 'gpt-realtime-2.1-mini', 'coral'],
+    ['', '', 'gpt-realtime-2.1-mini', 'coral'],
+    ['gpt-realtime-2.1', 'marin', 'gpt-realtime-2.1', 'marin'],
   ] as const) {
-    await t.test(`${model} (${configuredVoice || 'empty default'})`, async () => {
-      const provider = createOpenAISpeechProvider({
-        connection: async () => {
-          keyRequests++;
-          return { key: 'synthetic-speech-key' };
-        },
-        speechModel: model,
-        voice: configuredVoice,
-        fetch: async (input, init) => {
-          assert.equal(String(input), 'https://api.openai.com/v1/audio/speech');
-          return fetch(origin + '/v1/audio/speech', init);
-        },
-      });
+    await t.test(`${model || 'empty model'} (${configuredVoice || 'empty voice'})`, async () => {
       const app = Fastify();
       registerSpeechSettings(app, {
-        speech: createSpeech(provider),
+        speech: createSpeech(
+          createOpenAISpeechProvider({
+            connection: { key: 'synthetic-speech-key' },
+            speechModel: model,
+            voice: configuredVoice,
+            connect: realtime.connect,
+          }),
+        ),
         preferences: {
           get: async () => ({ speechVoice: null, speechReply: 'voice' }),
         } as ReturnType<typeof createPreferencesStore>,
@@ -407,34 +400,14 @@ test('OpenAI previews preserve configured voices and enforce the selected speech
           });
         const response = await preview(null);
         assert.equal(response.statusCode, 200, response.body);
-        assert.equal(response.body, 'synthetic-preview');
-        const text = (requests.at(-1) as { input: string }).input;
-        assert.match(text, /\p{Script=Hiragana}/u);
-        assert.deepEqual(requests.at(-1), {
-          model,
-          input: text,
-          voice: expectedVoice,
-          response_format: 'opus',
-        });
-        const before = requests.length;
-        const keysBefore = keyRequests;
-        if (model === 'gpt-4o-mini-tts') {
-          assert.equal((await preview('openai:marin')).statusCode, 200);
-          assert.deepEqual(requests.at(-1), {
-            model,
-            input: text,
-            voice: 'marin',
-            response_format: 'opus',
-          });
-        } else {
-          assert.equal((await preview('openai:marin')).statusCode, 400);
-          await assert.rejects(
-            provider.synthesize(text, undefined, undefined, { voice: 'openai:marin' }),
-            /unavailable/,
-          );
-          assert.equal(requests.length, before);
-          assert.equal(keyRequests, keysBefore);
-        }
+        assert.equal(response.rawPayload.subarray(0, 4).toString(), 'OggS');
+        assert.equal(realtime.connections.at(-1)!.url, `/v1/realtime?model=${expectedModel}`);
+        const sent = realtime.requests.at(-1).response;
+        assert.equal(sent.audio.output.voice, expectedVoice);
+        assert.match(sent.input[0].content[0].text, /\p{Script=Hiragana}/u);
+        const before = realtime.connections.length;
+        assert.equal((await preview('openai:nova')).statusCode, 400);
+        assert.equal(realtime.connections.length, before);
       } finally {
         await app.close();
       }

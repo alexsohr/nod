@@ -51,6 +51,7 @@ import { contactAttachment } from '../src/providers/chat-sdk/content.ts';
 import { gzipSync } from 'node:zlib';
 import { decodeSticker } from '../src/web/lib/sticker.ts';
 import { runProcess } from '../src/providers/process.ts';
+import { fakeRealtime, speakRealtime } from './runtime-fixtures.ts';
 
 test('TGS previews decode vector animation and refuse expansion, expression and external asset input', async () => {
   const animation = { v: '5.7.4', w: 512, h: 512, fr: 60, ip: 0, op: 180, layers: [], assets: [] };
@@ -2612,7 +2613,9 @@ test('Telegram downloads stop at 20 MB whatever size the sender, Bot API or file
   });
 });
 
-test('speech uses a bounded transcription request and generates Ogg voice output without exposing credentials', async () => {
+test('speech uses a bounded transcription request and generates Ogg voice output without exposing credentials', async (t) => {
+  const realtime = await fakeRealtime(speakRealtime);
+  t.after(() => realtime.close());
   const bytes = Buffer.from('synthetic voice bytes');
   const usage: import('../src/ports/provider-usage.ts').ProviderUsageEvent[] = [];
   let key: string | undefined;
@@ -2620,6 +2623,7 @@ test('speech uses a bounded transcription request and generates Ogg voice output
   const provider = createOpenAISpeechProvider({
     connection: async () => (key ? { key, region } : undefined),
     configured: () => Boolean(key),
+    connect: realtime.connect,
     fetch: async (input, init) => {
       assert.equal(init?.redirect, 'error');
       assert.equal(new Headers(init?.headers).get('authorization'), `Bearer ${key}`);
@@ -2627,20 +2631,17 @@ test('speech uses a bounded transcription request and generates Ogg voice output
         new URL(String(input)).origin,
         region === 'global' ? 'https://api.openai.com' : `https://${region}.api.openai.com`,
       );
-      if (String(input).endsWith('/transcriptions')) {
-        assert.ok(init?.body instanceof FormData);
-        assert.equal(init.body.get('model'), 'gpt-transcribe');
-        assert.equal(init.body.get('response_format'), 'json');
-        const file = init.body.get('file');
-        assert.ok(file instanceof File);
-        assert.deepEqual(Buffer.from(await file.arrayBuffer()), bytes);
-        return Response.json({
-          text: 'Read the attached image.',
-          usage: { type: 'duration', seconds: 60 },
-        });
-      }
-      assert.equal(JSON.parse(String(init?.body)).response_format, 'opus');
-      return new Response(bytes);
+      assert.ok(String(input).endsWith('/transcriptions'));
+      assert.ok(init?.body instanceof FormData);
+      assert.equal(init.body.get('model'), 'gpt-transcribe');
+      assert.equal(init.body.get('response_format'), 'json');
+      const file = init.body.get('file');
+      assert.ok(file instanceof File);
+      assert.deepEqual(Buffer.from(await file.arrayBuffer()), bytes);
+      return Response.json({
+        text: 'Read the attached image.',
+        usage: { type: 'duration', seconds: 60 },
+      });
     },
   });
   const speech = createSpeech({
@@ -2658,32 +2659,43 @@ test('speech uses a bounded transcription request and generates Ogg voice output
     await speech.transcribe({ bytes, mimeType: 'audio/ogg', name: 'voice.ogg' }),
     'Read the attached image.',
   );
-  assert.deepEqual(await speech.synthesize('Fixture reply'), {
-    bytes,
-    mimeType: 'audio/ogg',
-    fileName: 'reply.ogg',
-  });
+  const spoken = await speech.synthesize('Fixture reply');
+  assert.equal(spoken.mimeType, 'audio/ogg');
+  assert.equal(spoken.fileName, 'reply.ogg');
+  const decoded = await decodeLocalAudio(spoken.bytes, spoken.mimeType);
+  assert.ok(Math.abs(decoded.length - 16_000) < 400);
+  assert.deepEqual(realtime.connections, [
+    {
+      url: '/v1/realtime?model=gpt-realtime-2.1-mini',
+      authorization: 'Bearer fixture-never-live',
+    },
+  ]);
+  assert.equal(realtime.requests[0].response.input[0].content[0].text, 'Fixture reply');
   await assert.rejects(
     speech.transcribe({ bytes: Buffer.alloc(1), mimeType: 'text/plain', name: 'voice.txt' }),
   );
   assert.equal(usage.length, 2);
   assert.notEqual(usage[0].id, usage[1].id);
   assert.equal(usage[0].costUsd, 0.0045);
-  assert.equal(usage[1].costUsd, null);
+  assert.equal(usage[1].costUsd, 0.000484);
   assert.doesNotMatch(
     JSON.stringify(usage),
-    /fixture-never-live|Read the attached image|synthetic voice bytes/,
+    /fixture-never-live|Read the attached image|synthetic voice bytes|Fixture reply/,
   );
   key = 'fixture-rotated';
   region = 'eu';
   await speech.synthesize('Synthetic changed key');
+  assert.equal(realtime.connections[1].authorization, 'Bearer fixture-rotated');
+  assert.deepEqual(realtime.hosts, ['wss://api.openai.com', 'wss://eu.api.openai.com']);
   region = 'us';
   await speech.transcribe({ bytes, mimeType: 'audio/ogg', name: 'voice.ogg' });
   key = undefined;
   await assert.rejects(speech.synthesize('Synthetic removed key'));
   let cancelled = 0;
+  realtime.refuse();
   const failed = createOpenAISpeechProvider({
     connection: { key: 'fixture-never-live' },
+    connect: realtime.connect,
     fetch: async () =>
       new Response(
         new ReadableStream({
@@ -2700,6 +2712,7 @@ test('speech uses a bounded transcription request and generates Ogg voice output
   const regionalKey = 'fixture-"regional-key';
   const denied = createOpenAISpeechProvider({
     connection: { key: regionalKey, region: 'eu' },
+    connect: realtime.connect,
     fetch: async (input, init) => {
       assert.equal(new URL(String(input)).hostname, 'eu.api.openai.com');
       assert.equal(new Headers(init?.headers).get('authorization'), `Bearer ${regionalKey}`);
@@ -2743,6 +2756,7 @@ test('speech uses a bounded transcription request and generates Ogg voice output
         engine === 'openai'
           ? createOpenAISpeechProvider({
               ...options,
+              connect: realtime.connect,
               connection: async () => ({ key: await options.apiKey() }),
             })
           : {
@@ -2775,26 +2789,82 @@ test('speech uses a bounded transcription request and generates Ogg voice output
   });
 });
 
-test('speech honors the selected OpenAI voice and refuses voices from another engine before requesting audio', async () => {
-  const requests: Record<string, unknown>[] = [];
+test('an OpenAI voice reply that fails, stops early or is cancelled gives no audio and keeps the reason', async (t) => {
+  const key = 'fixture-never-live';
+  const usage: import('../src/ports/provider-usage.ts').ProviderUsageEvent[] = [];
+  let respond: Parameters<typeof fakeRealtime>[0] = speakRealtime;
+  const realtime = await fakeRealtime((request, send, socket) => respond(request, send, socket));
+  t.after(() => realtime.close());
+  const provider = createOpenAISpeechProvider({
+    connection: { key },
+    connect: realtime.connect,
+    fetch: async () => assert.fail('An open connection already carries the reason.'),
+  });
+  const speak = (signal?: AbortSignal) =>
+    provider.synthesize('Synthetic reply.', signal, (event) => usage.push(event));
+  const audio = {
+    type: 'response.output_audio.delta',
+    delta: Buffer.alloc(4_800).toString('base64'),
+  };
+  respond = (_request, send) => {
+    send(audio);
+    send({
+      type: 'error',
+      error: { message: `Synthetic quota reached for ${key}`, code: 'insufficient_quota' },
+    });
+    send(audio);
+  };
+  await assert.rejects(speak(), (error: Error) => {
+    assert.match(
+      error.message,
+      /Synthetic quota reached for \[redacted\]; code: insufficient_quota/,
+    );
+    return true;
+  });
+  respond = (_request, send) => {
+    send(audio);
+    send({
+      type: 'response.done',
+      response: { status: 'incomplete', status_details: { reason: 'content_filter' } },
+    });
+  };
+  await assert.rejects(speak(), /incomplete; code: content_filter/);
+  respond = (_request, send, socket) => {
+    send(audio);
+    socket.end();
+  };
+  await assert.rejects(speak(), /closed the voice connection before the audio finished/);
+  const controller = new AbortController();
+  respond = (_request, send) => {
+    send(audio);
+    controller.abort(new Error('Synthetic stop'));
+  };
+  await assert.rejects(speak(controller.signal), /Synthetic stop/);
+  while (realtime.sockets.size) await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(
+    usage.map(({ status }) => status),
+    ['failed', 'failed', 'failed', 'cancelled'],
+  );
+});
+
+test('speech honors the selected OpenAI voice and refuses voices from another engine before requesting audio', async (t) => {
+  const realtime = await fakeRealtime(speakRealtime);
+  t.after(() => realtime.close());
   const service = createSpeech(
     createOpenAISpeechProvider({
       connection: { key: 'fixture-never-live' },
-      fetch: async (_url, init) => {
-        requests.push(JSON.parse(String(init?.body)));
-        return new Response(Buffer.from('synthetic speech'));
-      },
+      connect: realtime.connect,
     }),
   );
   await service.synthesize('Synthetic reply.', undefined, { voice: 'openai:cedar' });
-  assert.equal(requests[0].voice, 'cedar');
+  assert.equal(realtime.requests[0].response.audio.output.voice, 'cedar');
   await assert.rejects(
     service.synthesize('Synthetic reply.', undefined, { voice: 'elevenlabs:sarah' }),
   );
   await assert.rejects(
     service.synthesize('Synthetic reply.', undefined, { voice: 'openai:missing' }),
   );
-  assert.equal(requests.length, 1);
+  assert.equal(realtime.connections.length, 1);
 });
 
 test('automatic speech selects the spoken language within the current provider, refuses a language it has no voice for, and cancels pending selection', async () => {
