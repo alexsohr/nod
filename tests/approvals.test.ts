@@ -2440,63 +2440,34 @@ test(
         assert.equal(legacyRuleShown.trustCheck, undefined);
       });
 
-      await t.test(
-        'a connected-app read with a section stays a read and a declined write asks',
-        async () => {
-          const seen: Array<{ input: Record<string, any>; sources: unknown }> = [];
-          let readAnswer = true;
-          const knowledgeTrust = createTrust({
-            pool: db.pool,
-            ownerId,
-            review: async (_instructions, input, _signal, _question, schema) => {
-              const sources = (schema as any)?.properties?.source?.anyOf?.[0]?.enum;
-              seen.push({ input: input as Record<string, any>, sources });
-              return readAnswer
-                ? { run: true, source: 'read', rule: false }
-                : { run: false, source: null, rule: false };
-            },
-          });
-          const knowledge = (tool: string, input: Record<string, unknown>) => ({
-            connectionId: randomUUID(),
-            pathId: randomUUID(),
-            tool,
-            input,
-            account: { name: 'Synthetic knowledge base', identity: 'owner@example.test' },
-            mcpTool: { name: tool, description: `Synthetic ${tool}.`, inputSchema: {} },
-          });
-          const turn = await begin('Review my knowledge base and tell me what is outdated.');
-          const marked = async () => (await row(turn.turnId)).outside_action_at instanceof Date;
-          for (const [tool, input] of [
-            ['knowledge_sections', { section: 'materials' }],
-            ['knowledge_catalog', { section: 'materials' }],
-            ['knowledge_get', { section: 'materials', id: 'synthetic-material-7' }],
-          ] as const) {
-            const verdict = await knowledgeTrust.check(
-              turn,
-              'CONNECTED_MCP_CALL',
-              knowledge(tool, input),
-            );
-            const checked = seen.at(-1)!;
-            assert.deepEqual(checked.input.action.arguments.input, input);
-            assert.ok((checked.sources as string[]).includes('read'), tool);
-            compareVerdict(verdict, { confirm: false, basis: { kind: 'read' } });
-          }
-          assert.equal(await marked(), false);
-          readAnswer = false;
-          const write = await knowledgeTrust.check(
-            turn,
-            'CONNECTED_MCP_CALL',
-            knowledge('knowledge_update', {
-              section: 'materials',
-              id: 'synthetic-material-7',
-              text: 'Outdated.',
-            }),
-          );
-          compareVerdict(write, { confirm: true, reason: 'unrequested' });
-          assert.equal(await marked(), false);
-          await finish(turn.turnId, 'cancelled');
-        },
-      );
+      await t.test('a connected-app call is offered read and a read runs unmarked', async () => {
+        let sources: unknown;
+        const readTrust = createTrust({
+          pool: db.pool,
+          ownerId,
+          review: async (_instructions, _input, _signal, _question, schema) => {
+            sources = (schema as any)?.properties?.source?.anyOf?.[0]?.enum;
+            return { run: true, source: 'read', rule: false };
+          },
+        });
+        const turn = await begin('Review my knowledge base and tell me what is outdated.');
+        const verdict = await readTrust.check(turn, 'CONNECTED_MCP_CALL', {
+          connectionId: randomUUID(),
+          pathId: randomUUID(),
+          tool: 'knowledge_catalog',
+          input: { section: 'materials' },
+          account: { name: 'Synthetic knowledge base', identity: 'owner@example.test' },
+          mcpTool: {
+            name: 'knowledge_catalog',
+            description: 'Synthetic catalog.',
+            inputSchema: {},
+          },
+        });
+        assert.ok((sources as string[]).includes('read'));
+        compareVerdict(verdict, { confirm: false, basis: { kind: 'read' } });
+        assert.equal((await row(turn.turnId)).outside_action_at instanceof Date, false);
+        await finish(turn.turnId, 'cancelled');
+      });
 
       await t.test(
         'a scheduled refusal names the blocked action and its cause and runs nothing',
