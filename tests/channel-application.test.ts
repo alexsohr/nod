@@ -384,7 +384,6 @@ test('OpenAI previews move retired speech models and voices to supported ones', 
             connection: { key: 'synthetic-speech-key' },
             speechModel: model,
             voice: configuredVoice,
-            connect: realtime.connect,
           }),
         ),
         preferences: {
@@ -944,6 +943,7 @@ test(
     const openAIModels = await createPiModelBackend().catalog('openai', 'api_key');
     const requests: Array<{ url: string; key: string | null; model: string | null }> = [];
     const checks: Array<{ model: string; reasoning?: { effort?: string } }> = [];
+    const realtime = await fakeRealtime(speakRealtime);
     const speechRequest = t.mock.method(
       globalThis,
       'fetch',
@@ -1049,6 +1049,13 @@ test(
       localChoice.models!.setRequestBudget(async () => async () => {});
       const { createPreferencesStore } = await import('../src/server/preferences.ts');
       const preferences = createPreferencesStore(pool, ownerId);
+      await pool.query(
+        "INSERT INTO preferences(owner_id,speech_voice) VALUES($1,'openai:nova') ON CONFLICT(owner_id) DO UPDATE SET speech_voice=EXCLUDED.speech_voice",
+        [ownerId],
+      );
+      await initializeDatabase();
+      assert.equal((await preferences.get()).speechVoice, 'openai:coral');
+      await preferences.update({ speechVoice: null });
       const localProvider = localChoice.localSpeech as typeof localChoice.localSpeech &
         SpeechProvider & { transcribe: NonNullable<SpeechProvider['transcribe']> };
       let localCalls = 0;
@@ -1191,7 +1198,12 @@ test(
           assert.equal(await service.transcribe(audio), 'Synthetic transcription');
           assert.equal(requests.at(-1)?.key, `Bearer fixture-saved-${provider}`);
           await service.synthesize('Synthetic spoken reply');
-          assert.equal(requests.at(-1)?.key, `Bearer fixture-saved-${provider}`);
+          assert.equal(
+            provider === 'openai'
+              ? realtime.connections.at(-1)?.authorization
+              : requests.at(-1)?.key,
+            `Bearer fixture-saved-${provider}`,
+          );
         } finally {
           if (connection) await connected.models!.remove(connection);
           await connected.localSpeech!.close();
@@ -1200,6 +1212,7 @@ test(
       }
       await assert.rejects(createSpeech(defaults.speech).transcribe(audio));
     } finally {
+      await realtime.close();
       speechRequest.mock.restore();
     }
     const directRequests: string[] = [];

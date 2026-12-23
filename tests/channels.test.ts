@@ -2623,7 +2623,6 @@ test('speech uses a bounded transcription request and generates Ogg voice output
   const provider = createOpenAISpeechProvider({
     connection: async () => (key ? { key, region } : undefined),
     configured: () => Boolean(key),
-    connect: realtime.connect,
     fetch: async (input, init) => {
       assert.equal(init?.redirect, 'error');
       assert.equal(new Headers(init?.headers).get('authorization'), `Bearer ${key}`);
@@ -2695,7 +2694,6 @@ test('speech uses a bounded transcription request and generates Ogg voice output
   realtime.refuse();
   const failed = createOpenAISpeechProvider({
     connection: { key: 'fixture-never-live' },
-    connect: realtime.connect,
     fetch: async () =>
       new Response(
         new ReadableStream({
@@ -2712,7 +2710,6 @@ test('speech uses a bounded transcription request and generates Ogg voice output
   const regionalKey = 'fixture-"regional-key';
   const denied = createOpenAISpeechProvider({
     connection: { key: regionalKey, region: 'eu' },
-    connect: realtime.connect,
     fetch: async (input, init) => {
       assert.equal(new URL(String(input)).hostname, 'eu.api.openai.com');
       assert.equal(new Headers(init?.headers).get('authorization'), `Bearer ${regionalKey}`);
@@ -2756,7 +2753,6 @@ test('speech uses a bounded transcription request and generates Ogg voice output
         engine === 'openai'
           ? createOpenAISpeechProvider({
               ...options,
-              connect: realtime.connect,
               connection: async () => ({ key: await options.apiKey() }),
             })
           : {
@@ -2797,7 +2793,6 @@ test('an OpenAI voice reply that fails, stops early or is cancelled gives no aud
   t.after(() => realtime.close());
   const provider = createOpenAISpeechProvider({
     connection: { key },
-    connect: realtime.connect,
     fetch: async () => assert.fail('An open connection already carries the reason.'),
   });
   const speak = (signal?: AbortSignal) =>
@@ -2853,7 +2848,6 @@ test('speech honors the selected OpenAI voice and refuses voices from another en
   const service = createSpeech(
     createOpenAISpeechProvider({
       connection: { key: 'fixture-never-live' },
-      connect: realtime.connect,
     }),
   );
   await service.synthesize('Synthetic reply.', undefined, { voice: 'openai:cedar' });

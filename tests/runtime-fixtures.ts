@@ -3,7 +3,7 @@ import type { ExecutionScope } from '../src/shared/execution.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { AddressInfo, Socket } from 'node:net';
-import { WebSocket, type WebSocketInit } from 'undici';
+import type { WebSocketInit } from 'undici';
 
 export function fakeExecution(threadId: string, turnId = randomUUID()): ExecutionScope {
   return { threadId, sessionId: threadId, turnId, runId: turnId, browserId: threadId };
@@ -113,6 +113,17 @@ export async function fakeRealtime(
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address() as AddressInfo;
   const hosts: string[] = [];
+  const original = globalThis.WebSocket;
+  globalThis.WebSocket = class extends original {
+    constructor(url: string | URL, init?: string | string[] | WebSocketInit) {
+      const target = new URL(url);
+      hosts.push(target.origin);
+      super(
+        `ws://127.0.0.1:${port}${target.pathname}${target.search}`,
+        init as unknown as string[],
+      );
+    }
+  };
   return {
     connections,
     requests,
@@ -121,12 +132,8 @@ export async function fakeRealtime(
     refuse: (value = true) => {
       refused = value;
     },
-    connect: (url: string, init: WebSocketInit) => {
-      const target = new URL(url);
-      hosts.push(target.origin);
-      return new WebSocket(`ws://127.0.0.1:${port}${target.pathname}${target.search}`, init);
-    },
     close: async () => {
+      globalThis.WebSocket = original;
       for (const socket of sockets) socket.destroy();
       await new Promise((resolve) => server.close(resolve));
     },

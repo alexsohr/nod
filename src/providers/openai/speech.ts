@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { WebSocket, type WebSocketInit } from 'undici';
+import type { WebSocket as Socket, WebSocketInit } from 'undici';
 import type { SpeechProvider } from '../../ports/speech.ts';
 import type { ProviderUsageEvent } from '../../ports/provider-usage.ts';
 import { nodFetch } from '../attribution.ts';
@@ -12,7 +12,7 @@ import { SpeechProviderError } from '../../ports/speech.ts';
 import { openAIBaseUrl, openAIRequestError } from './api.ts';
 
 type SpeechConnection = { key: string; region?: OpenAIRegion };
-export type RealtimeSocket = Pick<WebSocket, 'addEventListener' | 'send' | 'close'>;
+type RealtimeSocket = new (url: string, init: WebSocketInit) => Socket;
 type RealtimeError = { message?: string; type?: string; code?: string | null };
 type RealtimeResponse = {
   status?: string;
@@ -71,11 +71,8 @@ export function createOpenAISpeechProvider(options: {
   transcriptionModel?: string;
   voice?: string;
   fetch?: typeof fetch;
-  connect?: (url: string, init: WebSocketInit) => RealtimeSocket;
 }): SpeechProvider {
   const request = options.fetch ?? nodFetch;
-  const connect =
-    options.connect ?? ((url: string, init: WebSocketInit) => new WebSocket(url, init));
   const speechModel =
     options.speechModel && !retiredSpeechModel.test(options.speechModel)
       ? options.speechModel
@@ -214,7 +211,7 @@ export function createOpenAISpeechProvider(options: {
         const encoder = createOggOpusEncoder(24_000);
         try {
           const response = await new Promise<RealtimeResponse | undefined>((resolve, reject) => {
-            const socket = connect(
+            const socket = new (globalThis.WebSocket as unknown as RealtimeSocket)(
               `${url.replace('https:', 'wss:')}/realtime?model=${encodeURIComponent(model)}`,
               { headers },
             );
