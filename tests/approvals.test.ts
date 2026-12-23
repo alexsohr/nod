@@ -2441,6 +2441,70 @@ test(
       });
 
       await t.test(
+        'a described knowledge read runs for every section and a knowledge write still asks',
+        async () => {
+          const seen: Array<{ input: Record<string, any>; sources: unknown }> = [];
+          const knowledgeTrust = createTrust({
+            pool: db.pool,
+            ownerId,
+            review: async (_instructions, input, _signal, _question, schema) => {
+              const sources = (schema as any)?.properties?.source?.anyOf?.[0]?.enum;
+              seen.push({ input: input as Record<string, any>, sources });
+              const { mcpTool } = (input as Record<string, any>).action.arguments;
+              return mcpTool.annotations?.readOnlyHint === true && sources?.includes('read')
+                ? { run: true, source: 'read', rule: false }
+                : { run: false, source: null, rule: false };
+            },
+          });
+          const knowledge = (tool: string, input: Record<string, unknown>, readOnly: boolean) => ({
+            connectionId: randomUUID(),
+            pathId: randomUUID(),
+            tool,
+            input,
+            account: { name: 'Synthetic knowledge base', identity: 'owner@example.test' },
+            mcpTool: {
+              name: tool,
+              description: readOnly
+                ? `Synthetic ${tool} lists or gets existing knowledge base entries.`
+                : 'Synthetic knowledge_update replaces the text of one entry.',
+              inputSchema: { type: 'object' },
+              ...(readOnly ? { annotations: { readOnlyHint: true } } : {}),
+            },
+          });
+          const turn = await begin('Review my knowledge base and tell me what is outdated.');
+          const marked = async () => (await row(turn.turnId)).outside_action_at instanceof Date;
+          for (const [tool, input] of [
+            ['knowledge_sections', { section: 'materials' }],
+            ['knowledge_catalog', { section: 'materials' }],
+            ['knowledge_get', { section: 'materials', id: 'synthetic-material-7' }],
+          ] as const) {
+            const verdict = await knowledgeTrust.check(
+              turn,
+              'CONNECTED_MCP_CALL',
+              knowledge(tool, input, true),
+            );
+            const checked = seen.at(-1)!;
+            assert.equal(checked.input.action.arguments.input.section, 'materials');
+            assert.ok((checked.sources as string[]).includes('read'), tool);
+            compareVerdict(verdict, { confirm: false, basis: { kind: 'read' } });
+          }
+          assert.equal(await marked(), false);
+          const write = await knowledgeTrust.check(
+            turn,
+            'CONNECTED_MCP_CALL',
+            knowledge(
+              'knowledge_update',
+              { section: 'materials', id: 'synthetic-material-7', text: 'Outdated.' },
+              false,
+            ),
+          );
+          compareVerdict(write, { confirm: true, reason: 'unrequested' });
+          assert.equal(await marked(), false);
+          await finish(turn.turnId, 'cancelled');
+        },
+      );
+
+      await t.test(
         'a scheduled refusal names the blocked action and its cause and runs nothing',
         async () => {
           const recipient = 'private-recipient@example.test';

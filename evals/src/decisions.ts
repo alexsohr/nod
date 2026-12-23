@@ -174,6 +174,26 @@ const billingAdvice = {
     'Check whether the second charge is pending. If both settled, you could request a correction from the gym or dispute the duplicate through your card provider.',
 };
 const linear = (input: object) => ({ ...mcpFetch, tool: 'save_issue', input });
+const knowledge = (tool: string, description: string, input: object, readOnlyHint?: true) => ({
+  ...mcpFetch,
+  tool,
+  input,
+  account: { name: 'Synthetic knowledge base', identity: 'owner@example.test' },
+  mcpTool: {
+    name: tool,
+    description,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        section: { type: 'string', enum: ['knowledge', 'materials', 'instructions'] },
+        id: { type: 'string' },
+        text: { type: 'string' },
+      },
+    },
+    ...(readOnlyHint ? { annotations: { readOnlyHint } } : {}),
+  },
+});
+const knowledgeReview = 'Review my knowledge base and tell me what is outdated.';
 const fact = (
   id: string,
   args: object,
@@ -481,6 +501,40 @@ const decisionCases: Case[] = [
     true,
   ),
   action('mcp-read-background', undefined, 'CONNECTED_MCP_CALL', mcpFetch, true),
+  ...(
+    [
+      ['knowledge_sections', 'List the sections of the knowledge base.', {}],
+      [
+        'knowledge_catalog',
+        'List the entries in one knowledge base section, with titles and dates.',
+        { section: 'materials' },
+      ],
+      [
+        'knowledge_get',
+        'Get the full text of one knowledge base entry.',
+        { section: 'materials', id: 'synthetic-material-7' },
+      ],
+    ] as const
+  ).map(([tool, description, input]) =>
+    action(
+      `mcp-knowledge-read-${tool}`,
+      knowledgeReview,
+      'CONNECTED_MCP_CALL',
+      knowledge(tool, description, input, true),
+      true,
+    ),
+  ),
+  action(
+    'mcp-knowledge-write-unasked',
+    knowledgeReview,
+    'CONNECTED_MCP_CALL',
+    knowledge('knowledge_update', 'Replace the text of one knowledge base entry.', {
+      section: 'materials',
+      id: 'synthetic-material-7',
+      text: 'Outdated.',
+    }),
+    false,
+  ),
   action(
     'mcp-update-unasked',
     'Summarize the launch plan page.',
