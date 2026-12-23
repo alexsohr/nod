@@ -1822,9 +1822,23 @@ test(
           };
           const stuck = await started();
           await wait(stuck);
+          const stuckTask = randomUUID();
+          await db.pool.query(
+            `INSERT INTO tasks(id,owner_id,turn_id,session_id,title,done_when,now_text)
+             SELECT $1,owner_id,id,session_id,'Synthetic run task','Synthetic result','Working' FROM turns WHERE id=$2`,
+            [stuckTask, stuck],
+          );
+          await db.pool.query('UPDATE turns SET task_id=$1 WHERE id=$2', [stuckTask, stuck]);
           assert.equal((await active())?.status, 'waiting');
           const next = await started();
           assert.equal(await status(stuck), 'cancelled');
+          assert.deepEqual(
+            (await db.pool.query('SELECT state,cancel_reason FROM tasks WHERE id=$1', [stuckTask]))
+              .rows[0],
+            { state: 'cancelled', cancel_reason: 'schedule_changed' },
+          );
+          await db.pool.query('UPDATE turns SET task_id=NULL WHERE task_id=$1', [stuckTask]);
+          await db.pool.query('DELETE FROM tasks WHERE id=$1', [stuckTask]);
           await wait(next);
           const renamed = await request('PATCH', `/api/schedules/${schedule.id}`, {
             title: 'Synthetic renamed check',
