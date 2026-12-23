@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
-import type { ScheduleRun } from '../src/shared/contracts.ts';
+import type { ScheduleRun, TaskDetail } from '../src/shared/contracts.ts';
 import { startNod } from './e2e-harness.ts';
 
 test(
@@ -242,6 +242,42 @@ test(
         { title: 'hold: watch the parcel', state: 'cancelled' },
         { title: 'hold: check the train', state: 'done' },
       ]);
+      const stopped = await nod.api<TaskDetail>('GET', `/api/tasks/${parcel!.id}`);
+      assert.equal(stopped.task.cancelReason, 'owner_stopped');
+      assert.deepEqual(
+        [stopped.events.at(-1)?.id, stopped.events.at(-1)?.createdAt],
+        [`${parcel!.id}:stopped`, stopped.task.closedAt],
+      );
+
+      await nod.send('task: hold: book the ferry');
+      await nod.until(
+        async () =>
+          (
+            await nod.query(
+              "SELECT 1 FROM tasks t JOIN turns u ON u.task_id=t.id WHERE t.title='hold: book the ferry' AND u.status='running'",
+            )
+          ).length > 0,
+      );
+      await nod.stopAll();
+      await nod.settle();
+      const [ferry] = await nod.query<{ id: string }>(
+        "SELECT id FROM tasks WHERE title='hold: book the ferry'",
+      );
+      assert.equal(
+        (await nod.api<TaskDetail>('GET', `/api/tasks/${ferry!.id}`)).task.cancelReason,
+        'owner_stopped_all',
+      );
+
+      const start = (await nod.state()).messages.find(
+        (message) => message.text === 'Starting hold: watch the parcel.',
+      );
+      assert.ok(start);
+      await nod.send('look again', { replyTo: start.id });
+      await nod.settle();
+      assert.deepEqual(
+        await nod.query('SELECT state,cancel_reason FROM tasks WHERE id=$1', [parcel!.id]),
+        [{ state: 'done', cancel_reason: null }],
+      );
     });
 
     await t.test(

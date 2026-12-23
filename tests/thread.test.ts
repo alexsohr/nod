@@ -2614,7 +2614,13 @@ test(
         const removeTask = (id: string) =>
           transaction(async (client) => {
             await thread.lockThread(client);
-            await thread.cancelTurns(client, threadId, { sessionId: id }, undefined, 'agent');
+            await thread.cancelTurns(
+              client,
+              threadId,
+              { sessionId: id, reason: 'nod_stopped' },
+              undefined,
+              'agent',
+            );
             await client.query("UPDATE tasks SET state='cancelled',next_check=NULL WHERE id=$1", [
               id,
             ]);
@@ -2781,7 +2787,11 @@ test(
                 "UPDATE tasks SET next_check=date_trunc('milliseconds',now())-interval '1 minute' WHERE id=$1",
                 [id],
               );
-              if (change === 'stop') await thread.cancelTurns(blocker, threadId, { sessionId: id });
+              if (change === 'stop')
+                await thread.cancelTurns(blocker, threadId, {
+                  sessionId: id,
+                  reason: 'owner_stopped',
+                });
               else if (change === 'pause')
                 await blocker.query(
                   'UPDATE preferences SET proactive_paused=true WHERE owner_id=$1',
@@ -2833,7 +2843,13 @@ test(
               await checking?.catch(() => {});
               await transaction(async (client) => {
                 await thread.lockThread(client);
-                await thread.cancelTurns(client, threadId, { sessionId: id }, undefined, 'agent');
+                await thread.cancelTurns(
+                  client,
+                  threadId,
+                  { sessionId: id, reason: 'nod_stopped' },
+                  undefined,
+                  'agent',
+                );
                 await client.query(
                   "UPDATE tasks SET state='cancelled',next_check=NULL WHERE id=$1",
                   [id],
@@ -7520,7 +7536,11 @@ test(
               await transaction((client) => thread.lockThread(client), db.pool)
             ).id;
             const globalCancelled = await transaction(
-              (client) => thread.cancelTurns(client, activeThreadId, { all: true }),
+              (client) =>
+                thread.cancelTurns(client, activeThreadId, {
+                  all: true,
+                  reason: 'owner_stopped_all',
+                }),
               db.pool,
             );
             thread.abortTurns(globalCancelled.ids);
@@ -9290,7 +9310,10 @@ test(
             const stopped = await addQuestion();
             await transaction(async (client) => {
               await thread.lockThread(client);
-              await thread.cancelTurns(client, threadId, { sessionId: stopped.sessionId });
+              await thread.cancelTurns(client, threadId, {
+                sessionId: stopped.sessionId,
+                reason: 'owner_stopped',
+              });
             }, db.pool);
             assert.equal((await shown(stopped.id)).answerChoicesPending, false);
             assert.ok(!(await pendingIds()).includes(stopped.id));
