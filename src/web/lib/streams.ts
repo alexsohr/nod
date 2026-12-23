@@ -31,7 +31,7 @@ export type StreamAction =
       discardedTurnIds?: string[];
       activeBotIds?: string[];
       clearedAt?: string | null;
-      liveTurnIds?: string[];
+      finishedTurnIds?: string[];
       botId?: string;
       threadId?: string;
     }
@@ -54,11 +54,8 @@ export function persistedStreams(state: AppState): StreamAction {
       .map((turn) => turn.id),
     activeBotIds: (state.bots ?? []).map((bot) => bot.id),
     clearedAt: state.chatClearedAt ?? null,
-    liveTurnIds: state.turns
-      .filter(
-        (turn) =>
-          turn.status === 'queued' || turn.status === 'running' || turn.status === 'waiting',
-      )
+    finishedTurnIds: state.turns
+      .filter((turn) => turn.status === 'succeeded')
       .map((turn) => turn.id),
   };
 }
@@ -128,7 +125,7 @@ export function streamReducer(state: StreamState, action: StreamAction): StreamS
       action.clearedAt !== undefined &&
       state.clearedAt !== undefined &&
       action.clearedAt !== state.clearedAt;
-    const live = new Set(action.liveTurnIds ?? []);
+    const finished = new Set(action.finishedTurnIds ?? []);
     if (action.clearedAt !== undefined) state = { ...state, clearedAt: action.clearedAt };
     return closeStreams(state, [
       ...action.streamIds,
@@ -137,7 +134,7 @@ export function streamReducer(state: StreamState, action: StreamAction): StreamS
           if (onlyBot !== undefined && stream.botId !== onlyBot) return false;
           return (
             discarded.has(stream.turnId) ||
-            (cleared && stream.botId === null && !live.has(stream.turnId)) ||
+            (cleared && stream.botId === null && finished.has(stream.turnId)) ||
             (activeBots !== null && stream.botId !== null && !activeBots.has(stream.botId))
           );
         })

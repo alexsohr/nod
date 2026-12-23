@@ -283,16 +283,44 @@ test(
         payload: { threadId: mainThreadId, text: '/clear', clientMessageId: randomUUID() },
       });
       assert.equal(cleared.statusCode, 200, cleared.body);
+      const liveTurnId = (
+        await thread.submitUserMessage('Synthetic reply after clear', [], { channel: 'web' })
+      ).turnId;
       const afterClear = await readState();
       assert.equal(typeof afterClear.chatClearedAt, 'string');
       assert.ok(!afterClear.bots?.some((bot) => bot.id === botId));
       assert.deepEqual(fromBot(afterClear), []);
+      assert.ok(
+        afterClear.turns.some(
+          (turn) => turn.id === liveTurnId && ['queued', 'running'].includes(turn.status),
+        ),
+      );
+      const liveStreamId = randomUUID();
+      const unseenTurnId = randomUUID();
+      const unseenStreamId = randomUUID();
+      const mainDelta = (turnId: string, streamId: string, text: string) => {
+        botStreamState = streamReducer(botStreamState, {
+          type: 'delta',
+          threadId: mainThreadId,
+          turnId,
+          botId: null,
+          streamId,
+          text,
+        });
+      };
+      mainDelta(liveTurnId, liveStreamId, 'Live ');
+      mainDelta(unseenTurnId, unseenStreamId, 'Unseen ');
       botStreamState = streamReducer(botStreamState, persistedStreams(afterClear));
       assert.deepEqual(
         Object.values(botStreamState.active).filter((stream) => stream.botId === botId),
         [],
       );
-      assert.deepEqual(streamsForChat(botStreamState.active, null), {});
+      mainDelta(liveTurnId, liveStreamId, 'reply');
+      mainDelta(unseenTurnId, unseenStreamId, 'reply');
+      assert.deepEqual(streamsForChat(botStreamState.active, null), {
+        [liveStreamId]: 'Live reply',
+        [unseenStreamId]: 'Unseen reply',
+      });
     } finally {
       controller.abort();
       try {
