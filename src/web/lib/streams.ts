@@ -10,6 +10,7 @@ interface StreamState {
   threadId: string;
   active: Record<string, ActiveStream>;
   completed: string[];
+  clearedAt?: string | null;
 }
 
 export type StreamDelta = {
@@ -29,6 +30,8 @@ export type StreamAction =
       streamIds: string[];
       discardedTurnIds?: string[];
       activeBotIds?: string[];
+      clearedAt?: string | null;
+      liveTurnIds?: string[];
       botId?: string;
       threadId?: string;
     }
@@ -50,6 +53,13 @@ export function persistedStreams(state: AppState): StreamAction {
       .filter((turn) => turn.status === 'failed' || turn.status === 'cancelled')
       .map((turn) => turn.id),
     activeBotIds: (state.bots ?? []).map((bot) => bot.id),
+    clearedAt: state.chatClearedAt ?? null,
+    liveTurnIds: state.turns
+      .filter(
+        (turn) =>
+          turn.status === 'queued' || turn.status === 'running' || turn.status === 'waiting',
+      )
+      .map((turn) => turn.id),
   };
 }
 
@@ -114,6 +124,12 @@ export function streamReducer(state: StreamState, action: StreamAction): StreamS
     const discarded = new Set(action.discardedTurnIds ?? []);
     const activeBots = action.activeBotIds ? new Set(action.activeBotIds) : null;
     const onlyBot = action.botId;
+    const cleared =
+      action.clearedAt !== undefined &&
+      state.clearedAt !== undefined &&
+      action.clearedAt !== state.clearedAt;
+    const live = new Set(action.liveTurnIds ?? []);
+    if (action.clearedAt !== undefined) state = { ...state, clearedAt: action.clearedAt };
     return closeStreams(state, [
       ...action.streamIds,
       ...Object.entries(state.active)
@@ -121,6 +137,7 @@ export function streamReducer(state: StreamState, action: StreamAction): StreamS
           if (onlyBot !== undefined && stream.botId !== onlyBot) return false;
           return (
             discarded.has(stream.turnId) ||
+            (cleared && stream.botId === null && !live.has(stream.turnId)) ||
             (activeBots !== null && stream.botId !== null && !activeBots.has(stream.botId))
           );
         })

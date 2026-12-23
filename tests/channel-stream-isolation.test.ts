@@ -259,7 +259,21 @@ test(
         state.messages.filter(
           (message) => message.botId === botId || message.speakerBotId === botId,
         );
-      assert.equal(fromBot(await readState()).length, 1);
+      const beforeClear = await readState();
+      assert.equal(fromBot(beforeClear).length, 1);
+      const lostStreamId = randomUUID();
+      botStreamState = streamReducer(botStreamState, {
+        type: 'delta',
+        threadId: mainThreadId,
+        turnId: ids.get('web-reply')!,
+        botId: null,
+        streamId: lostStreamId,
+        text: 'Reply whose done event was lost',
+      });
+      botStreamState = streamReducer(botStreamState, persistedStreams(beforeClear));
+      assert.deepEqual(streamsForChat(botStreamState.active, null), {
+        [lostStreamId]: 'Reply whose done event was lost',
+      });
       const deleted = await app.inject({ method: 'DELETE', url: `/api/bots/${botId}`, headers });
       assert.equal(deleted.statusCode, 200, deleted.body);
       const cleared = await app.inject({
