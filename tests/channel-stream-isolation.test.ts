@@ -8,8 +8,10 @@ import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
 import pg from 'pg';
 import type { RuntimeContext, RuntimeResult } from '../src/ports/agent.ts';
+import type { AppState } from '../src/shared/contracts.ts';
 import {
   initialStreamState,
+  persistedStreams,
   streamReducer,
   streamsForChat,
   type StreamAction,
@@ -17,7 +19,7 @@ import {
 import { accessCookie, accessKey } from '../src/server/access.ts';
 
 test(
-  'web SSE excludes external-channel and background deltas while the shared thread retains every reply',
+  'web SSE excludes external-channel and background deltas, and a deleted bot leaves nothing in the chat after /clear',
   { skip: !process.env.TEST_DATABASE_URL, timeout: 30_000 },
   async (t) => {
     const suffix = randomUUID().replaceAll('-', '').slice(0, 16);
@@ -38,9 +40,12 @@ test(
     const { createTasks } = await import('../src/server/tasks.ts');
     const { ownerId, port } = await import('../src/server/config.ts');
     const { events } = await import('../src/server/events.ts');
+    const { createBots } = await import('../src/server/bots.ts');
     const contexts = new Map<string, RuntimeContext>();
     const releases = new Map<string, (value: RuntimeResult) => void>();
-    const app = await createApp();
+    const bots = createBots({ pool: db.pool, ownerId });
+    const app = await createApp({ bots });
+    bots.registerRoutes(app);
     const controller = new AbortController();
     const wire: Array<Record<string, unknown>> = [];
     const visible: string[] = [];
@@ -232,14 +237,48 @@ test(
       assert.deepEqual(streamsForChat(botStreamState.active, botId), {
         [botStreamId]: 'Bot-only reply',
       });
-      botStreamState = streamReducer(botStreamState, {
+      const openedBotChat = streamReducer(botStreamState, {
         type: 'persisted',
         botId,
         streamIds: [botStreamId],
         discardedTurnIds: [botTurnId],
       });
+      assert.deepEqual(streamsForChat(openedBotChat.active, null), {});
+      assert.deepEqual(streamsForChat(openedBotChat.active, botId), {});
+      const mainThreadId = String(botWire?.threadId ?? '');
+      await db.pool.query(
+        `INSERT INTO messages(id,owner_id,thread_id,role,text,speaker_bot_id) VALUES($1,$2,$3,'assistant','Delegated bot result',$4)`,
+        [randomUUID(), ownerId, mainThreadId, botId],
+      );
+      const readState = async () => {
+        const result = await app.inject({ url: '/api/state', headers });
+        assert.equal(result.statusCode, 200);
+        return result.json() as AppState;
+      };
+      const fromBot = (state: AppState) =>
+        state.messages.filter(
+          (message) => message.botId === botId || message.speakerBotId === botId,
+        );
+      assert.equal(fromBot(await readState()).length, 1);
+      const deleted = await app.inject({ method: 'DELETE', url: `/api/bots/${botId}`, headers });
+      assert.equal(deleted.statusCode, 200, deleted.body);
+      const cleared = await app.inject({
+        method: 'POST',
+        url: '/api/messages',
+        headers,
+        payload: { threadId: mainThreadId, text: '/clear', clientMessageId: randomUUID() },
+      });
+      assert.equal(cleared.statusCode, 200, cleared.body);
+      const afterClear = await readState();
+      assert.equal(typeof afterClear.chatClearedAt, 'string');
+      assert.ok(!afterClear.bots?.some((bot) => bot.id === botId));
+      assert.deepEqual(fromBot(afterClear), []);
+      botStreamState = streamReducer(botStreamState, persistedStreams(afterClear));
+      assert.deepEqual(
+        Object.values(botStreamState.active).filter((stream) => stream.botId === botId),
+        [],
+      );
       assert.deepEqual(streamsForChat(botStreamState.active, null), {});
-      assert.deepEqual(streamsForChat(botStreamState.active, botId), {});
     } finally {
       controller.abort();
       try {

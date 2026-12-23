@@ -1,3 +1,5 @@
+import type { AppState } from '../../shared/contracts';
+
 export interface ActiveStream {
   turnId: string;
   botId: string | null;
@@ -38,6 +40,18 @@ export const initialStreamState: StreamState = {
   completed: [],
 };
 const completedStreamLimit = 512;
+
+export function persistedStreams(state: AppState): StreamAction {
+  return {
+    type: 'persisted',
+    threadId: state.threadId,
+    streamIds: state.messages.flatMap((message) => (message.streamId ? [message.streamId] : [])),
+    discardedTurnIds: state.turns
+      .filter((turn) => turn.status === 'failed' || turn.status === 'cancelled')
+      .map((turn) => turn.id),
+    activeBotIds: (state.bots ?? []).map((bot) => bot.id),
+  };
+}
 
 export function streamsForChat(
   active: Record<string, ActiveStream>,
