@@ -7367,7 +7367,15 @@ process.stdin.once('data', () => console.log(${JSON.stringify(
     assert.equal(broken.paused(schedule), true);
     await assert.rejects(broken.candidates(), /OpenAI-compatible connection/);
     await pause('reconnect', Date.now() - 1);
-    assert.equal((await f.create(ownerId, backend)).paused(schedule), true);
+    const expired = await f.create(ownerId, backend);
+    assert.equal(expired.paused(schedule), true);
+    assert.equal(
+      expired.paused({
+        kind: 'schedule',
+        schedule: { connectionId: local, modelId: 'fixture-local', effort: 'off' },
+      }),
+      true,
+    );
     await pause('connected');
     assert.equal((await f.create(ownerId, backend)).paused(schedule), false);
     await f.database.query("UPDATE model_connections SET request_failures='{}' WHERE id=$1", [

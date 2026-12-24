@@ -1502,7 +1502,13 @@ export function createModelService(options: {
     },
     paused(origin: WorkOrigin) {
       try {
-        const { selection: work } = service.workModel(origin);
+        const routed = routeModel(
+          { connections: rows, selection, routes, light: lightModel() },
+          origin.kind,
+          origin,
+        );
+        if (!routed) return false;
+        const work = routed.selection;
         const paused = (choice: ModelSelection) => {
           const row = rows.find((item) => item.id === choice.connectionId);
           const ids = requested(row, choice.modelId);
