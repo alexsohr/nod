@@ -355,3 +355,90 @@ function normalizeProviderSchema(value: unknown, inMap = false): unknown {
 export function providerToolSchema(value: unknown): unknown {
   return normalizeProviderSchema(draft2020Schema(value));
 }
+
+const itemKeys = new Set(['items', 'prefixItems', 'additionalItems', 'unevaluatedItems']);
+
+function pointer(root: unknown, ref: string): unknown {
+  if (!ref.startsWith('#')) return undefined;
+  let value = root;
+  for (const part of ref.slice(1).split('/').slice(1)) {
+    const key = decodeURIComponent(part).replaceAll('~1', '/').replaceAll('~0', '~');
+    value =
+      value && typeof value === 'object' ? (value as Record<string, unknown>)[key] : undefined;
+  }
+  return value;
+}
+
+function requiredEdges(node: object, root: unknown, cut: Set<object>) {
+  const edges: Array<{ target: object; ref?: object }> = [];
+  const add = (item: unknown) => {
+    if (item && typeof item === 'object' && !Array.isArray(item)) edges.push({ target: item });
+  };
+  const schema = node as Record<string, unknown>;
+  const required = Array.isArray(schema.required) ? schema.required : [];
+  const minItems = typeof schema.minItems === 'number' ? schema.minItems : 0;
+  if (typeof schema.$ref === 'string' && !cut.has(node)) {
+    const target = pointer(root, schema.$ref);
+    if (target && typeof target === 'object' && !Array.isArray(target))
+      edges.push({ target, ref: node });
+  }
+  for (const [key, item] of Object.entries(schema)) {
+    if (key === 'properties' && item && typeof item === 'object')
+      for (const [name, property] of Object.entries(item))
+        if (required.includes(name)) add(property);
+    if (key === 'patternProperties' && item && typeof item === 'object')
+      Object.values(item).forEach(add);
+    if (itemKeys.has(key)) {
+      if (Array.isArray(item)) item.slice(0, minItems).forEach(add);
+      else if (minItems > 0) add(item);
+    } else if (schemas.has(key)) {
+      if (Array.isArray(item)) item.forEach(add);
+      else add(item);
+    }
+  }
+  return edges;
+}
+
+export function withoutRequiredSchemaLoops(value: unknown): unknown {
+  if (!value || typeof value !== 'object') return value;
+  const cut = new Set<object>();
+  const defined = ['$defs', 'definitions'].flatMap((key) => {
+    const map = (value as Record<string, unknown>)[key];
+    return map && typeof map === 'object' ? Object.values(map) : [];
+  });
+  for (let found = true; found;) {
+    found = false;
+    const done = new Set<object>();
+    const path: Array<{ node: object; ref?: object }> = [];
+    const walk = (node: object, ref?: object) => {
+      const at = path.findIndex((step) => step.node === node);
+      if (at >= 0) {
+        const closing = ref ?? path.slice(at + 1).findLast((step) => step.ref)?.ref;
+        if (closing && !cut.has(closing)) {
+          cut.add(closing);
+          found = true;
+        }
+        return;
+      }
+      if (done.has(node)) return;
+      path.push({ node, ref });
+      for (const edge of requiredEdges(node, value, cut)) walk(edge.target, edge.ref);
+      path.pop();
+      done.add(node);
+    };
+    for (const node of [value, ...defined])
+      if (node && typeof node === 'object' && !Array.isArray(node)) walk(node);
+  }
+  if (!cut.size) return value;
+  const copy = (item: unknown): unknown =>
+    Array.isArray(item)
+      ? item.map(copy)
+      : item && typeof item === 'object'
+        ? Object.fromEntries(
+            Object.entries(item).flatMap(([key, child]) =>
+              key === '$ref' && cut.has(item) ? [] : [[key, copy(child)]],
+            ),
+          )
+        : item;
+  return copy(value);
+}
