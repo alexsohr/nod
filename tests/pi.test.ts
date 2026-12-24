@@ -18411,7 +18411,43 @@ test('Google requests loosen tool schema loops of required fields while other pr
       },
     },
   };
+  const nested = {
+    type: 'object',
+    properties: {
+      tree: {
+        type: 'object',
+        properties: { next: { $ref: '#/properties/tree' } },
+        required: ['next'],
+      },
+    },
+  };
+  const named = {
+    type: 'object',
+    properties: {
+      label: { $ref: '#label' },
+      broken: { $ref: '#/$defs/100%' },
+      missing: { $ref: '#/$defs/missing' },
+    },
+    required: ['label', 'broken', 'missing'],
+    $defs: { label: { $anchor: 'label', type: 'string' } },
+  };
+  const chain = {
+    type: 'object',
+    properties: { first: { $ref: '#/$defs/d0' } },
+    $defs: Object.fromEntries(
+      Array.from({ length: 8000 }, (_, i) => [
+        `d${i}`,
+        {
+          type: 'object',
+          properties: { n: { $ref: `#/$defs/d${(i + 1) % 8000}` } },
+          required: ['n'],
+        },
+      ]),
+    ),
+  };
+  const before = structuredClone({ looped, open, nested, named, chain });
   const context: Context = {
+    tools: [{ name: 'nested', description: 'Synthetic.', parameters: nested as never }],
     messages: [
       {
         role: 'system',
@@ -18419,6 +18455,8 @@ test('Google requests loosen tool schema loops of required fields while other pr
         toolsAdded: [
           { name: 'update_workflow', description: 'Synthetic.', parameters: looped as never },
           { name: 'tree', description: 'Synthetic.', parameters: open as never },
+          { name: 'named', description: 'Synthetic.', parameters: named as never },
+          { name: 'chain', description: 'Synthetic.', parameters: chain as never },
         ],
         timestamp: 0,
       },
@@ -18471,14 +18509,35 @@ test('Google requests loosen tool schema loops of required fields while other pr
       ],
     ),
   );
-  const loosened = structuredClone(looped) as any;
-  loosened.$defs.__schema0.anyOf[4].additionalProperties = {};
-  loosened.$defs.link.properties.next = { description: 'Next link.' };
-  assert.deepEqual(declared.update_workflow, loosened);
-  assert.deepEqual(declared.tree, open);
+  const loosened = structuredClone(before) as any;
+  loosened.looped.$defs.__schema0.anyOf[4].additionalProperties = {};
+  loosened.looped.$defs.link.properties.next = { description: 'Next link.' };
+  loosened.nested.properties.tree.properties.next = {};
+  const opened = Object.keys(declared.chain.$defs).filter(
+    (key) => !declared.chain.$defs[key].properties.n.$ref,
+  );
+  assert.equal(opened.length, 1);
+  loosened.chain.$defs[opened[0]!].properties.n = {};
+  assert.deepEqual(declared.update_workflow, loosened.looped);
+  assert.deepEqual(declared.tree, before.open);
+  assert.deepEqual(declared.nested, loosened.nested);
+  assert.deepEqual(declared.named, before.named);
+  assert.deepEqual(declared.chain, loosened.chain);
+  assert.deepEqual({ looped, open, nested, named, chain }, before);
   const other = await request(smallContextAccess('compatible', 'fixture-gemini', 128_000));
   assert.deepEqual(
-    other.tools.map(({ function: tool }: { function: { parameters: unknown } }) => tool.parameters),
-    [looped, open],
+    Object.fromEntries(
+      other.tools.map(({ function: tool }: { function: { name: string; parameters: unknown } }) => [
+        tool.name,
+        tool.parameters,
+      ]),
+    ),
+    {
+      nested: before.nested,
+      update_workflow: before.looped,
+      tree: before.open,
+      named: before.named,
+      chain: before.chain,
+    },
   );
 });

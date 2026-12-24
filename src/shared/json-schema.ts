@@ -358,18 +358,57 @@ export function providerToolSchema(value: unknown): unknown {
 
 const itemKeys = new Set(['items', 'prefixItems', 'additionalItems', 'unevaluatedItems']);
 
-function pointer(root: unknown, ref: string): unknown {
-  if (!ref.startsWith('#')) return undefined;
-  let value = root;
+function pointer(resource: object, ref: string): unknown {
+  let value: unknown = resource;
   for (const part of ref.slice(1).split('/').slice(1)) {
     const key = decodeURIComponent(part).replaceAll('~1', '/').replaceAll('~0', '~');
     value =
-      value && typeof value === 'object' ? (value as Record<string, unknown>)[key] : undefined;
+      value && typeof value === 'object' && Object.hasOwn(value, key)
+        ? (value as Record<string, unknown>)[key]
+        : undefined;
   }
   return value;
 }
 
-function requiredEdges(node: object, root: unknown, cut: Set<object>) {
+function schemaRefs(root: object) {
+  const targets = new Map<object, object>();
+  const seen = new Set<object>();
+  const queue: Array<{ node: unknown; stack: ReturnType<typeof Stack>; resource: object }> = [
+    { node: root, stack: Stack({}, root as Parameters<typeof Stack>[1]), resource: root },
+  ];
+  for (let next = queue.pop(); next; next = queue.pop()) {
+    const { node } = next;
+    if (Array.isArray(node)) {
+      for (const item of node) queue.push({ ...next, node: item });
+      continue;
+    }
+    if (!node || typeof node !== 'object' || seen.has(node)) continue;
+    seen.add(node);
+    const stack =
+      node === root ? next.stack : NextStack(next.stack, node as Parameters<typeof NextStack>[1]);
+    const schema = node as Record<string, unknown>;
+    const resource = typeof schema.$id === 'string' ? node : next.resource;
+    if (typeof schema.$ref === 'string') {
+      const ref = schema.$ref;
+      try {
+        const target =
+          ref === '#' || ref.startsWith('#/')
+            ? pointer(resource, ref)
+            : Resolve.Ref(stack, { $ref: ref }).schema;
+        if (target && typeof target === 'object' && !Array.isArray(target))
+          targets.set(node, target);
+      } catch {}
+    }
+    for (const [key, item] of Object.entries(schema)) {
+      if ((maps.has(key) || key === 'patternProperties') && item && typeof item === 'object')
+        for (const child of Object.values(item)) queue.push({ node: child, stack, resource });
+      else if (schemas.has(key)) queue.push({ node: item, stack, resource });
+    }
+  }
+  return { nodes: seen, targets };
+}
+
+function requiredEdges(node: object, targets: Map<object, object>, cut: Set<object>) {
   const edges: Array<{ target: object; ref?: object }> = [];
   const add = (item: unknown) => {
     if (item && typeof item === 'object' && !Array.isArray(item)) edges.push({ target: item });
@@ -377,11 +416,8 @@ function requiredEdges(node: object, root: unknown, cut: Set<object>) {
   const schema = node as Record<string, unknown>;
   const required = Array.isArray(schema.required) ? schema.required : [];
   const minItems = typeof schema.minItems === 'number' ? schema.minItems : 0;
-  if (typeof schema.$ref === 'string' && !cut.has(node)) {
-    const target = pointer(root, schema.$ref);
-    if (target && typeof target === 'object' && !Array.isArray(target))
-      edges.push({ target, ref: node });
-  }
+  const target = targets.get(node);
+  if (target && !cut.has(node)) edges.push({ target, ref: node });
   for (const [key, item] of Object.entries(schema)) {
     if (key === 'properties' && item && typeof item === 'object')
       for (const [name, property] of Object.entries(item))
@@ -400,34 +436,47 @@ function requiredEdges(node: object, root: unknown, cut: Set<object>) {
 }
 
 export function withoutRequiredSchemaLoops(value: unknown): unknown {
-  if (!value || typeof value !== 'object') return value;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+  const { nodes, targets } = schemaRefs(value);
   const cut = new Set<object>();
-  const defined = ['$defs', 'definitions'].flatMap((key) => {
-    const map = (value as Record<string, unknown>)[key];
-    return map && typeof map === 'object' ? Object.values(map) : [];
-  });
   for (let found = true; found;) {
     found = false;
     const done = new Set<object>();
-    const path: Array<{ node: object; ref?: object }> = [];
-    const walk = (node: object, ref?: object) => {
-      const at = path.findIndex((step) => step.node === node);
-      if (at >= 0) {
-        const closing = ref ?? path.slice(at + 1).findLast((step) => step.ref)?.ref;
-        if (closing && !cut.has(closing)) {
-          cut.add(closing);
-          found = true;
+    for (const start of nodes) {
+      if (done.has(start)) continue;
+      const path: Array<{ node: object; ref?: object; edges: ReturnType<typeof requiredEdges> }> = [
+        { node: start, edges: requiredEdges(start, targets, cut) },
+      ];
+      const onPath = new Map<object, number>([[start, 0]]);
+      while (path.length) {
+        const step = path[path.length - 1];
+        const edge = step.edges.pop();
+        if (edge?.ref && cut.has(edge.ref)) continue;
+        if (!edge) {
+          path.pop();
+          onPath.delete(step.node);
+          done.add(step.node);
+          continue;
         }
-        return;
+        const at = onPath.get(edge.target);
+        if (at !== undefined) {
+          if (path.slice(at + 1).some((item) => item.ref && cut.has(item.ref))) continue;
+          const closing = edge.ref ?? path.slice(at + 1).findLast((item) => item.ref)?.ref;
+          if (closing && !cut.has(closing)) {
+            cut.add(closing);
+            found = true;
+          }
+          continue;
+        }
+        if (done.has(edge.target)) continue;
+        onPath.set(edge.target, path.length);
+        path.push({
+          node: edge.target,
+          ref: edge.ref,
+          edges: requiredEdges(edge.target, targets, cut),
+        });
       }
-      if (done.has(node)) return;
-      path.push({ node, ref });
-      for (const edge of requiredEdges(node, value, cut)) walk(edge.target, edge.ref);
-      path.pop();
-      done.add(node);
-    };
-    for (const node of [value, ...defined])
-      if (node && typeof node === 'object' && !Array.isArray(node)) walk(node);
+    }
   }
   if (!cut.size) return value;
   const copy = (item: unknown): unknown =>
