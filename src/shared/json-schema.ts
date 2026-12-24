@@ -360,8 +360,8 @@ const itemKeys = new Set(['items', 'prefixItems', 'additionalItems', 'unevaluate
 
 function pointer(resource: object, ref: string): unknown {
   let value: unknown = resource;
-  for (const part of ref.slice(1).split('/').slice(1)) {
-    const key = decodeURIComponent(part).replaceAll('~1', '/').replaceAll('~0', '~');
+  for (const part of decodeURIComponent(ref.slice(1)).split('/').slice(1)) {
+    const key = part.replaceAll('~1', '/').replaceAll('~0', '~');
     value =
       value && typeof value === 'object' && Object.hasOwn(value, key)
         ? (value as Record<string, unknown>)[key]
@@ -370,11 +370,23 @@ function pointer(resource: object, ref: string): unknown {
   return value;
 }
 
+function scoped<T>(next: () => T, fallback: T): T {
+  try {
+    return next();
+  } catch {
+    return fallback;
+  }
+}
+
 function schemaRefs(root: object) {
   const targets = new Map<object, object>();
   const seen = new Set<object>();
+  const stack = scoped(
+    () => Stack({}, root as Parameters<typeof Stack>[1]),
+    Stack({}, {} as Parameters<typeof Stack>[1]),
+  );
   const queue: Array<{ node: unknown; stack: ReturnType<typeof Stack>; resource: object }> = [
-    { node: root, stack: Stack({}, root as Parameters<typeof Stack>[1]), resource: root },
+    { node: root, stack, resource: root },
   ];
   for (let next = queue.pop(); next; next = queue.pop()) {
     const { node } = next;
@@ -385,7 +397,9 @@ function schemaRefs(root: object) {
     if (!node || typeof node !== 'object' || seen.has(node)) continue;
     seen.add(node);
     const stack =
-      node === root ? next.stack : NextStack(next.stack, node as Parameters<typeof NextStack>[1]);
+      node === root
+        ? next.stack
+        : scoped(() => NextStack(next.stack, node as Parameters<typeof NextStack>[1]), next.stack);
     const schema = node as Record<string, unknown>;
     const resource = typeof schema.$id === 'string' ? node : next.resource;
     if (typeof schema.$ref === 'string') {

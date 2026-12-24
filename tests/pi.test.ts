@@ -18427,9 +18427,35 @@ test('Google requests loosen tool schema loops of required fields while other pr
       label: { $ref: '#label' },
       broken: { $ref: '#/$defs/100%' },
       missing: { $ref: '#/$defs/missing' },
+      encoded: { $ref: '#/%24defs%2Fencoded' },
+      anchored: { $ref: '#node' },
+      scoped: {
+        $id: 'https://example.com/scoped',
+        type: 'object',
+        properties: { next: { $ref: '#' } },
+        required: ['next'],
+      },
     },
-    required: ['label', 'broken', 'missing'],
-    $defs: { label: { $anchor: 'label', type: 'string' } },
+    required: ['label', 'broken', 'missing', 'encoded', 'anchored', 'scoped'],
+    $defs: {
+      label: { $anchor: 'label', type: 'string' },
+      encoded: {
+        type: 'object',
+        properties: { next: { $ref: '#/%24defs%2Fencoded' } },
+        required: ['next'],
+      },
+      node: {
+        $anchor: 'node',
+        type: 'object',
+        properties: { next: { $ref: '#node' } },
+        required: ['next'],
+      },
+    },
+  };
+  const odd = {
+    $id: 'https://example.com/odd',
+    type: 'object',
+    properties: { key: { $id: '//', type: 'string' } },
   };
   const chain = {
     type: 'object',
@@ -18445,7 +18471,7 @@ test('Google requests loosen tool schema loops of required fields while other pr
       ]),
     ),
   };
-  const before = structuredClone({ looped, open, nested, named, chain });
+  const before = structuredClone({ looped, open, nested, named, odd, chain });
   const context: Context = {
     tools: [{ name: 'nested', description: 'Synthetic.', parameters: nested as never }],
     messages: [
@@ -18456,6 +18482,7 @@ test('Google requests loosen tool schema loops of required fields while other pr
           { name: 'update_workflow', description: 'Synthetic.', parameters: looped as never },
           { name: 'tree', description: 'Synthetic.', parameters: open as never },
           { name: 'named', description: 'Synthetic.', parameters: named as never },
+          { name: 'odd', description: 'Synthetic.', parameters: odd as never },
           { name: 'chain', description: 'Synthetic.', parameters: chain as never },
         ],
         timestamp: 0,
@@ -18513,6 +18540,9 @@ test('Google requests loosen tool schema loops of required fields while other pr
   loosened.looped.$defs.__schema0.anyOf[4].additionalProperties = {};
   loosened.looped.$defs.link.properties.next = { description: 'Next link.' };
   loosened.nested.properties.tree.properties.next = {};
+  loosened.named.$defs.encoded.properties.next = {};
+  loosened.named.$defs.node.properties.next = {};
+  loosened.named.properties.scoped.properties.next = {};
   const opened = Object.keys(declared.chain.$defs).filter(
     (key) => !declared.chain.$defs[key].properties.n.$ref,
   );
@@ -18521,9 +18551,10 @@ test('Google requests loosen tool schema loops of required fields while other pr
   assert.deepEqual(declared.update_workflow, loosened.looped);
   assert.deepEqual(declared.tree, before.open);
   assert.deepEqual(declared.nested, loosened.nested);
-  assert.deepEqual(declared.named, before.named);
+  assert.deepEqual(declared.named, loosened.named);
+  assert.deepEqual(declared.odd, before.odd);
   assert.deepEqual(declared.chain, loosened.chain);
-  assert.deepEqual({ looped, open, nested, named, chain }, before);
+  assert.deepEqual({ looped, open, nested, named, odd, chain }, before);
   const other = await request(smallContextAccess('compatible', 'fixture-gemini', 128_000));
   assert.deepEqual(
     Object.fromEntries(
@@ -18537,6 +18568,7 @@ test('Google requests loosen tool schema loops of required fields while other pr
       update_workflow: before.looped,
       tree: before.open,
       named: before.named,
+      odd: before.odd,
       chain: before.chain,
     },
   );
