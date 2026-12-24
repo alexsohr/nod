@@ -1505,7 +1505,11 @@ export function createModelService(options: {
         const { selection: work } = service.workModel(origin);
         const paused = (choice: ModelSelection) => {
           const row = rows.find((item) => item.id === choice.connectionId);
-          return requested(row, choice.modelId).some((id) => (row?.retry?.[id] ?? 0) > Date.now());
+          const ids = requested(row, choice.modelId);
+          return (
+            (ids.length > 0 && row?.status !== 'connected') ||
+            ids.some((id) => (row?.retry?.[id] ?? 0) > Date.now())
+          );
         };
         const usable = (choice: ModelSelection) => {
           try {
