@@ -11,9 +11,11 @@ import {
   type SimpleStreamOptions,
 } from '@earendil-works/pi-ai';
 import { estimateTokens } from '@earendil-works/pi-coding-agent';
+import { ModelRequestError, type ModelFailure } from '../../ports/agent.ts';
 import type { ModelAccess } from '../../ports/models.ts';
 import type { createPiModelRuntime } from './models.ts';
 import { hasNativeAudio, readsNativeAudio } from './audio.ts';
+import { modelFailure } from './traces.ts';
 
 type Connection = Awaited<ReturnType<typeof createPiModelRuntime>>;
 type Stream = Connection['runtime']['streamSimple'];
@@ -61,7 +63,10 @@ function failedRequest(
 
 export function failedBeforeAnswer(message: AssistantMessage, phase: string | undefined) {
   return (
-    message.stopReason === 'error' && (isRetryableAssistantError(message) || phase !== 'stream')
+    message.stopReason === 'error' &&
+    (isRetryableAssistantError(message) ||
+      phase !== 'stream' ||
+      ['quota_exhausted', 'rate_limited'].includes(modelFailure(message.errorMessage ?? '').kind))
   );
 }
 
@@ -82,6 +87,7 @@ export function createTurnFallback(options: {
     ...options.backups.map((access) => ({ access })),
   ];
   const ready = new Map<number, Connection>([[0, options.primary.connection]]);
+  const failedRequests = new WeakMap<AssistantMessage, ModelFailure>();
   const ranOn = new WeakMap<object, Model<Api>>();
   const tried: string[] = [];
   let at = Math.min(options.start, candidates.length - 1);
@@ -126,6 +132,7 @@ export function createTurnFallback(options: {
 
   const movesOn = (message: AssistantMessage, index: number, connection: Connection) =>
     failedBeforeAnswer(message, connection.requestFacts?.(message)?.requestPhase) &&
+    connection.requestFacts?.(message)?.failure?.kind !== 'preparation_limit' &&
     (index > 0 || !isContextOverflow(message, connection.model.contextWindow ?? 0)) &&
     (!isRetryableAssistantError(message) || !options.retrying());
 
@@ -195,6 +202,8 @@ export function createTurnFallback(options: {
                 error,
                 stopped(),
               );
+              if (error instanceof ModelRequestError && error.failure)
+                failedRequests.set(result, error.failure);
               out.push({
                 type: 'error',
                 reason: result.stopReason === 'aborted' ? 'aborted' : 'error',
@@ -239,6 +248,16 @@ export function createTurnFallback(options: {
         if (found) return found;
       }
       return undefined;
+    },
+    requestFacts(message: AssistantMessage) {
+      for (const connection of [ready.get(at), ...ready.values()]) {
+        const facts = connection?.requestFacts?.(message);
+        if (facts) return facts;
+      }
+      const failure = failedRequests.get(message);
+      return failure
+        ? { requestPhase: 'prepare' as const, requestKind: 'regular' as const, failure }
+        : undefined;
     },
     current: () => candidates[at]!.access.definition.choice.name,
     switched: () => at > 0,

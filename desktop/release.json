@@ -1,10 +1,7 @@
 {
-  "version": "0.10.6",
-  "previousTag": "nod-v0.10.5",
-  "source": "4f06c87443c26becb6c451b1d4825c1a8426a062",
-  "highlights": "This update gets WhatsApp working with Nod again.\n\n## Fixed in this release\n\n- **WhatsApp connects again:** since 1 December, WhatsApp turned away Nod's connection, so setup showed no QR code and linked phones kept trying to reconnect. Nod now connects with the version WhatsApp currently accepts, and the QR code shows again. A phone you linked earlier tries to reconnect by itself after the update. If WhatsApp still shows as disconnected, open **Channels** and select **Reconnect** on WhatsApp.",
-  "video": {
-    "url": "https://github.com/user-attachments/assets/a6d99e04-bb4b-43ad-9afe-134a0ff8dffd",
-    "releaseSha256": "dc6ab354d7888e1963a07534265b43219b67c1a1ffca2481ff4e8ec1a6908659"
-  }
+  "version": "0.11.3",
+  "previousTag": "nod-v0.11.2",
+  "source": "daf685b63015aca192388ee351cdae9454a37920",
+  "highlights": "## 🧠 See and fix what Nod remembers\n\n**Settings → Memory** is now a short list of settings. Open **Nod's memory** to browse your notes by category, search or add one. When Nod isn't sure about a note, it asks you: **Yes, keep it**, **Edit**, **Forget** or **Later**.\n\n## 📊 See where your spending goes\n\n**Settings → Usage** now shows this month's spending against your limit in one bar. It is split into **Your requests and schedules** and **Proactive work**, the work Nod starts on its own. **Proactive work** used to be called \"Automatic preparation\". Your limits keep their amounts.\n\n## 🗂️ Simpler Models, Vault and Artifacts\n\n- **Models:** Choose your **Chat**, **Backup** and **Schedules and tasks** models in one list, with your providers below.\n- **Vault:** Filter by **Logins** or **Payments**, and open each item on its own page.\n- **Artifacts:** Search and filter from the top of the page, and switch between a grid and a list.\n\n## Also in this release\n\n- **Schedule results:** Each run in **Scheduled** says where its result went, such as Telegram, or why it didn't arrive.\n- **Approvals:** Cards say why Nod is asking.\n- **Privacy:** In **Settings → Privacy & data**, set when saved tool outputs are deleted, or copy your **Analytics ID** to request deletion of your usage data.\n\n## Fixed in this release\n\n- **Schedules at startup:** Results no longer stay only in Nod because Telegram or WhatsApp was still connecting. Nod now waits briefly for them.\n- **Chat:** The page no longer jumps to older messages when you switch windows.\n- **Private computer:** It can recover from a failure without restarting Nod.",
+  "video": null
 }
