@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { mkdtemp, rm, symlink } from 'node:fs/promises';
+import { mkdtemp, readdir, rename, rm, stat, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import type { AddressInfo } from 'node:net';
 import { createServer } from 'node:net';
@@ -351,5 +351,76 @@ test(
     } finally {
       await independent.end();
     }
+  },
+);
+
+test(
+  'an existing database starts again without its empty runtime folders, but never without data folders',
+  { skip: !existsSync(binaries) },
+  async (t) => {
+    const root = await mkdtemp(join(tmpdir(), 'nod-empty-folders-'));
+    const opened: HostDatabase[] = [];
+    t.after(async () => {
+      for (const database of opened.reverse()) await database.close().catch(() => {});
+      await rm(root, { recursive: true, force: true });
+    });
+    const open = async () => {
+      const database = await openDatabase({ dataRoot: root, resourcesPath: process.cwd() });
+      opened.push(database);
+      return database;
+    };
+    const query = async (database: HostDatabase, text: string) => {
+      const client = new pg.Client({ connectionString: database.url });
+      await client.connect();
+      try {
+        return (await client.query(text)).rows;
+      } finally {
+        await client.end();
+      }
+    };
+    const data = join(root, 'database', 'data');
+    const folders = async () =>
+      Object.fromEntries(
+        await Promise.all(
+          (await readdir(data, { withFileTypes: true }))
+            .filter((entry) => entry.isDirectory())
+            .map(async (entry) => {
+              const { ino, mode } = await stat(join(data, entry.name), { bigint: true });
+              return [entry.name, `${ino}:${mode}`];
+            }),
+        ),
+      );
+    const created = await open();
+    await query(
+      created,
+      "CREATE TABLE synthetic (value text); INSERT INTO synthetic VALUES ('kept')",
+    );
+    await created.close();
+
+    const healthy = await folders();
+    await (await open()).close();
+    assert.deepEqual(await folders(), healthy);
+
+    const runtime = ['pg_notify', 'pg_snapshots', 'pg_dynshmem'];
+    for (const name of runtime) await rm(join(data, name), { recursive: true });
+    const restored = await open();
+    assert.deepEqual(await query(restored, 'SELECT value FROM synthetic'), [{ value: 'kept' }]);
+    await restored.close();
+    const expectedMode = (await stat(data)).mode & 0o777;
+    for (const name of runtime) {
+      const folder = await stat(join(data, name));
+      assert.ok(folder.isDirectory());
+      if (process.platform !== 'win32') assert.equal(folder.mode & 0o777, expectedMode);
+    }
+
+    for (const name of ['pg_twophase', 'pg_xact']) {
+      const kept = join(root, `${name}.kept`);
+      await rename(join(data, name), kept);
+      await assert.rejects(open(), { code: 'NOD_DATABASE_START_FAILED' });
+      assert.equal(existsSync(join(data, name)), false);
+      await rename(kept, join(data, name));
+    }
+    const reopened = await open();
+    assert.deepEqual(await query(reopened, 'SELECT value FROM synthetic'), [{ value: 'kept' }]);
   },
 );
