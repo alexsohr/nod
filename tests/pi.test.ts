@@ -18365,3 +18365,120 @@ test(
     );
   },
 );
+
+test('Google requests loosen tool schema loops of required fields while other providers keep them', async () => {
+  const jsonValue = {
+    anyOf: [
+      { type: 'string' },
+      { type: 'number' },
+      { type: 'boolean' },
+      { type: 'null' },
+      {
+        type: 'object',
+        propertyNames: { type: 'string' },
+        additionalProperties: { $ref: '#/$defs/__schema0' },
+      },
+      { type: 'array', items: { $ref: '#/$defs/__schema0' } },
+    ],
+  };
+  const looped = {
+    type: 'object',
+    properties: {
+      workflow: { type: 'object', additionalProperties: { $ref: '#/$defs/__schema0' } },
+      chain: { $ref: '#/$defs/link' },
+    },
+    required: ['workflow'],
+    $defs: {
+      __schema0: jsonValue,
+      link: {
+        type: 'object',
+        properties: { next: { $ref: '#/$defs/link', description: 'Next link.' } },
+        required: ['next'],
+      },
+    },
+  };
+  const open = {
+    type: 'object',
+    properties: { tree: { $ref: '#/$defs/tree' } },
+    $defs: {
+      tree: {
+        type: 'object',
+        properties: {
+          children: { type: 'array', items: { $ref: '#/$defs/tree' } },
+          parent: { $ref: '#/$defs/tree' },
+        },
+        required: ['children'],
+      },
+    },
+  };
+  const context: Context = {
+    messages: [
+      {
+        role: 'system',
+        content: 'Synthetic instructions.',
+        toolsAdded: [
+          { name: 'update_workflow', description: 'Synthetic.', parameters: looped as never },
+          { name: 'tree', description: 'Synthetic.', parameters: open as never },
+        ],
+        timestamp: 0,
+      },
+      { role: 'user', content: 'Synthetic request.', timestamp: 1 },
+    ],
+  };
+  const request = async (access: ModelAccess) => {
+    const { runtime, model } = await createPiModelRuntime(access);
+    let sent: any;
+    await runtime.completeSimple(model, context, {
+      fetch: async (_input, init) => {
+        sent = JSON.parse(String(init?.body));
+        return Response.json({ error: { message: 'Synthetic refusal' } }, { status: 400 });
+      },
+    });
+    return sent;
+  };
+  const google = await request({
+    provider: 'google',
+    method: 'api_key',
+    effort: 'off',
+    read: async () => ({ type: 'api_key', key: 'AIzaFixtureLoopKey' }),
+    definition: {
+      choice: {
+        id: 'gemini-fixture',
+        name: 'gemini-fixture',
+        efforts: ['off'],
+        images: false,
+        contextWindow: 1_000_000,
+      },
+      spec: {
+        id: 'gemini-fixture',
+        name: 'gemini-fixture',
+        provider: 'google',
+        api: 'google-generative-ai',
+        baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+        reasoning: false,
+        input: ['text'],
+        contextWindow: 1_000_000,
+        maxTokens: 8192,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      },
+    },
+  });
+  const declared = Object.fromEntries(
+    google.tools[0].functionDeclarations.map(
+      ({ name, parametersJsonSchema }: { name: string; parametersJsonSchema: unknown }) => [
+        name,
+        parametersJsonSchema,
+      ],
+    ),
+  );
+  const loosened = structuredClone(looped) as any;
+  loosened.$defs.__schema0.anyOf[4].additionalProperties = {};
+  loosened.$defs.link.properties.next = { description: 'Next link.' };
+  assert.deepEqual(declared.update_workflow, loosened);
+  assert.deepEqual(declared.tree, open);
+  const other = await request(smallContextAccess('compatible', 'fixture-gemini', 128_000));
+  assert.deepEqual(
+    other.tools.map(({ function: tool }: { function: { parameters: unknown } }) => tool.parameters),
+    [looped, open],
+  );
+});
