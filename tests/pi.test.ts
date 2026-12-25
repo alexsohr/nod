@@ -4042,6 +4042,85 @@ test('providers receive the helper instructions and shared owner context before 
   }
 });
 
+test('research helpers can read context but cannot change it or delegate again', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'nod-delegate-access-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const calls: string[] = [];
+  const runtime = createAgentRuntime({
+    agent: {
+      open: async (input) => ({
+        resumed: false,
+        abort() {},
+        dispose() {},
+        prompt: async () => {
+          const tools = new Map(input.tools.map((tool) => [tool.name, tool]));
+          const memory = tools.get('memory')!;
+          const save = { action: 'memory_learn', args: {} };
+          if (!input.parentRunId) {
+            await tools.get('delegate')!.execute({
+              title: 'Read context',
+              instruction: 'Check the synthetic sources.',
+            });
+            await memory.execute(save);
+            return;
+          }
+          assert.equal(tools.has('delegate'), false);
+          assert.equal(tools.has('task'), false);
+          for (const [name, input] of [
+            ['memory', save],
+            ['memory', { action: 'memory_control', args: { clear: true } }],
+            ['memory', { action: 'notification_preferences_update', args: { rules: 'New rule' } }],
+            ['nod', { action: 'limits_update', args: { taskUsd: 5 } }],
+            [
+              'skills',
+              { action: 'save', name: 'fixture', description: 'Synthetic', body: 'New procedure' },
+            ],
+            ['files', { action: 'keep_out', path: '~/fixture' }],
+          ] as const)
+            await assert.rejects(tools.get(name)!.execute(input));
+          await assert.rejects(memory.execute(save, { nested: true }));
+          const apps = tools.get('apps')!;
+          for (const action of ['CHANGE', 'REQUIRES_APPROVAL'])
+            await assert.rejects(apps.execute({ action, args: {} }), /Research helpers/);
+          await apps.execute({ action: 'READ', args: {} });
+          await memory.execute({ action: 'memory_find', args: { query: 'fixture' } });
+          await memory.execute({ action: 'history_search', args: { query: 'fixture' } });
+          await tools.get('nod')!.execute({ action: 'schedule_list', args: {} });
+          await tools.get('skills')!.execute({ action: 'read', name: 'fixture' });
+          await tools.get('files')!.execute({ action: 'read', path: '~/fixture' });
+          input.onEvent({ type: 'final', text: 'Checked the sources.' });
+        },
+      }),
+      dispose() {},
+    },
+    computer: fakeComputer(),
+    workspace: fakeWorkspace(),
+  });
+  t.after(() => runtime.dispose());
+  const record = async (action: string) => {
+    calls.push(action);
+    return {};
+  };
+  await runtime.runTurn({
+    ...context(directory),
+    localFiles: true,
+    manage: record,
+    integration: async (action, _args, _signal, admit) => {
+      await admit?.(action === 'REQUIRES_APPROVAL', action === 'READ');
+      return record(action);
+    },
+  });
+  assert.deepEqual(calls, [
+    'READ',
+    'memory_find',
+    'history_search',
+    'schedule_list',
+    'skill_read',
+    'LOCAL_FILES_READ',
+    'memory_learn',
+  ]);
+});
+
 test('a subagent returns partial findings when capped at its step limit', async (t) => {
   const directory = await mkdtemp(join(tmpdir(), 'nod-delegate-cap-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
@@ -6051,9 +6130,9 @@ test('each model call yields one chat-format trace without image data', async ()
 test('the task ledger reaches the model inside one untrusted block', async () => {
   const { firstInstruction } = await import('../src/runtime/prompt.ts');
   const at = new Date().toISOString();
-  const ledger = (tasks: NonNullable<RuntimeContext['tasks']>) =>
+  const ledger = (tasks: NonNullable<RuntimeContext['tasks']>, compact = false) =>
     JSON.parse(
-      firstInstruction({ ...context('/fixture'), tasks }, false, new Set())
+      firstInstruction({ ...context('/fixture'), tasks }, false, new Set(), undefined, compact)
         .split('Request data (JSON):\n')[1]!
         .split('\n\n')[0]!,
     ).taskLedger;
@@ -6094,6 +6173,45 @@ test('the task ledger reaches the model inside one untrusted block', async () =>
   assert.equal(wrapped.match(/<\/untrusted_tool_result>/g)?.length, 1);
   assert.match(wrapped, /Synthetic invoice check/);
   assert.deepEqual(ledger([]), []);
+  const task = {
+    id: 'ongoing',
+    title: 'Booking',
+    status: 'working',
+    now: '',
+    result: '',
+    doneWhen: 'done',
+    question: null,
+    waitingFor: [],
+    nextCheck: null,
+    createdAt: at,
+    updatedAt: at,
+    closedAt: null,
+  } as const;
+  const brief = ledger(
+    [
+      ...Array.from({ length: 7 }, (_, n) => ({
+        ...task,
+        waitingFor: [],
+        id: 'work-' + n,
+        browserHandoff: n === 0,
+      })),
+      {
+        ...task,
+        waitingFor: [],
+        id: 'latest',
+        status: 'done',
+        closedAt: at,
+        result: 'long-private-result',
+      },
+      { ...task, waitingFor: [], id: 'other-bot', botId: 'another' },
+    ],
+    true,
+  );
+  assert.match(brief, /work-0/);
+  assert.match(brief, /browserHandoff/);
+  assert.match(brief, /latest/);
+  assert.match(brief, /"partial":true/);
+  assert.doesNotMatch(brief, /long-private-result|other-bot|work-6/);
 });
 
 test('dev turn traces replay the system prompt and tools once and scrub secret fields', async () => {

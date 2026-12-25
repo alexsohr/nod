@@ -9,7 +9,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { relative, resolve, sep } from 'node:path';
 import { Value } from '@sinclair/typebox/value';
-import { Kind, Type } from '@sinclair/typebox';
+import { Kind } from '@sinclair/typebox';
 import type {
   Agent,
   AgentEvent,
@@ -62,7 +62,13 @@ import { untrustedBlock } from '../shared/untrusted.ts';
 import { shorten } from '../shared/text.ts';
 import { waitingNotices } from '../shared/waiting-notices.ts';
 import { currentUserTime, localResultTimes } from './time-context.ts';
-import { connectedTools, mcpToolNames, nodTools, normalizePresentationInput } from './tools.ts';
+import {
+  connectedTools,
+  mcpToolNames,
+  memoryReadActions,
+  nodTools,
+  normalizePresentationInput,
+} from './tools.ts';
 import type { ReplyDelivery, Turn } from './turn.ts';
 import type { ExecutionScope, WorkspaceCommandRecord } from '../shared/execution.ts';
 import type { MemoryBrief } from '../ports/memory-recall.ts';
@@ -799,12 +805,9 @@ export function createAgentRuntime(dependencies: {
             name === 'task' ||
             (name === 'ask_user' && overBudget()) ||
             (name === 'memory' &&
-              [
-                'memory_read',
-                'memory_find',
-                'history_search',
-                'notification_preferences_get',
-              ].includes(String((params as { action?: unknown })?.action)));
+              memoryReadActions.some(
+                (action) => action === (params as { action?: unknown })?.action,
+              ));
           if (!safe)
             throw new Error(
               'This tool is unavailable in proactive work. Only supported reads and private preparation are allowed.',
@@ -1190,7 +1193,7 @@ export function createAgentRuntime(dependencies: {
           ),
       };
       let decided = Promise.resolve(false);
-      const admission = () => {
+      const admission = (researchOnly = false) => {
         const earlier = decided;
         let decide!: (asks: boolean) => void;
         const own = new Promise<boolean>((resolve) => {
@@ -1200,6 +1203,10 @@ export function createAgentRuntime(dependencies: {
         const gate = {
           asked: false,
           admit: async (asks: boolean, read = false) => {
+            if (researchOnly && (asks || !read))
+              throw new Error(
+                'Research helpers can only read connected apps. Return the requested action to the parent.',
+              );
             if (asks) {
               answerFirst();
               await readFirst();
@@ -1252,28 +1259,7 @@ export function createAgentRuntime(dependencies: {
                 )),
           )
           .map((tool): AgentTool => {
-            const { name, execute } = tool;
-            const description =
-              context.proactivity && name === 'memory'
-                ? 'Read owner context. memory_read {path}, memory_find {query,area?}, history_search {query?,from?,to?,before?,around?} with local dates or ISO timestamps with offsets, and notification_preferences_get {} are the only available actions. Memory is context, not source evidence or permission.'
-                : tool.description;
-            const parameters =
-              context.proactivity && name === 'memory'
-                ? Type.Object(
-                    {
-                      action: Type.Union(
-                        [
-                          'memory_read',
-                          'memory_find',
-                          'history_search',
-                          'notification_preferences_get',
-                        ].map((action) => Type.Literal(action)),
-                      ),
-                      args: Type.Record(Type.String(), Type.Unknown()),
-                    },
-                    { additionalProperties: false },
-                  )
-                : tool.parameters;
+            const { name, execute, description, parameters } = tool;
             const eager = Boolean(tool.eager);
             const deferred = (tool as Partial<Pick<AgentTool, 'deferred'>>).deferred;
             return {
@@ -1289,7 +1275,12 @@ export function createAgentRuntime(dependencies: {
                 assertActive();
                 if (browserTools.has(name)) await take();
                 assertActive();
-                const admitted = deferred || orderedTools.has(name) ? admission() : undefined;
+                const admitted =
+                  deferred || orderedTools.has(name)
+                    ? admission(
+                        Boolean(turn.execution.parentRunId && (name === 'apps' || deferred)),
+                      )
+                    : undefined;
                 const rejected = (card: boolean, message: string) =>
                   name === 'send_message'
                     ? new MessageRejectedError(
@@ -1983,7 +1974,7 @@ export function createAgentRuntime(dependencies: {
             ...context,
             history: compactHistory(context.history),
             relatedConversation: undefined,
-            tasks: [],
+            tasks: context.background || context.taskContext ? [] : context.tasks,
             memoryBrief: context.memoryBrief && compactMemory(context.memoryBrief),
           }
         : preparedMemory
@@ -2013,7 +2004,7 @@ export function createAgentRuntime(dependencies: {
       const fallback =
         observer?.text ??
         scheduled?.text ??
-        instruct(firstInstruction(requestContext, resumed && !compact, omitted, analysis));
+        instruct(firstInstruction(requestContext, resumed && !compact, omitted, analysis, compact));
       const audio = nativeAudio(context.attachments, fallback);
       const nativeContext = audio
         ? {
@@ -2053,7 +2044,9 @@ export function createAgentRuntime(dependencies: {
       };
       await session!.prompt(
         audio
-          ? instruct(firstInstruction(nativeContext, resumed && !compact, omitted, analysis))
+          ? instruct(
+              firstInstruction(nativeContext, resumed && !compact, omitted, analysis, compact),
+            )
           : fallback,
         images,
         audio,

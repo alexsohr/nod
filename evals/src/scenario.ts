@@ -34,6 +34,7 @@ export interface World {
   observations?: ObservationProvider[];
   proactiveBaseline?: boolean;
   notificationRule?: string;
+  quietHours?: { quietStart: string; quietEnd: string };
   rules?: string;
   seedUsageUsd?: number;
   apps?: AppsWorld;

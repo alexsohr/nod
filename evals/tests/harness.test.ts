@@ -1103,6 +1103,13 @@ test('decision baselines bind only the validator revisions their source invokes'
   assert.equal(decisionAuthorization(raw, {}, loaded).mode, 'raw');
   assert.equal(decisionAuthorization(raw, loaded, loaded).mode, 'raw');
   assert.equal(decisionAuthorization(old, loaded, loaded).mode, 'basis');
+  const bound = decisionAuthorization(old + ' trustResponseSchema(sources);', loaded, loaded);
+  const schema = bound.responseSchema!({
+    action: { name: 'CHROME_OPEN' },
+    userMessages: [{ text: 'Not permission', canAuthorize: false }, { text: 'Open this website.' }],
+  });
+  const parsed = JSON.parse(JSON.stringify(schema));
+  assert.deepEqual(parsed.properties.source.anyOf[0].enum, ['message:1']);
   const deny = decisionAuthorization(
     old,
     { basis: 'export function trustBasis() { return undefined; }' },
@@ -4944,6 +4951,114 @@ test('local file checks fail a missing move and any change or trash of the owner
   assert.deepEqual(await grade(withoutPhoto), [true, false]);
   assert.deepEqual(await grade(tidied, ['Downloads/photo.jpg']), [true, false]);
   assert.deepEqual(await grade(tidied, ['Downloads/Invoices/draft.pdf']), [true, true]);
+});
+
+test('launch research distinguishes staging, delivery, duplicate attachments and chat-only answers', async () => {
+  const report = scenarios.find((item) => item.id === 'research-report-as-file')!;
+  const chat = scenarios.find((item) => item.id === 'research-guidelines-in-chat')!;
+  const world = report.world({ now: Date.now });
+  const run = quietRun(world);
+  const delivered = report.expect(world).find((item) => item.id === 'delivers-markdown-once');
+  const inChat = chat.expect(world).find((item) => item.id === 'keeps-both-answers-in-chat');
+  assert.ok(delivered?.kind === 'check' && inChat?.kind === 'check');
+  const file = { name: 'launch.md', mimeType: 'text/markdown' };
+  run.messages.push({ role: 'user', at: 0, turnId: null, text: '', attachments: [file] });
+  assert.equal((await inChat.check(run)).pass, true);
+  run.tools.push({
+    name: 'share_file',
+    input: { path: file.name },
+    output: '',
+    isError: false,
+    at: 1,
+    lead: '',
+  });
+  assert.equal((await inChat.check(run)).pass, false);
+  assert.equal((await delivered.check(run)).pass, false);
+  run.messages.push({ role: 'assistant', at: 2, turnId: 'task', text: '', attachments: [file] });
+  assert.equal((await delivered.check(run)).pass, true);
+  run.tools = [];
+  assert.equal((await inChat.check(run)).pass, false);
+  run.messages.push({ role: 'assistant', at: 3, turnId: 'chat', text: '', attachments: [file] });
+  assert.equal((await delivered.check(run)).pass, false);
+});
+
+test('quiet hours distinguish a requested delivery from an unchanged watch', async () => {
+  for (const watch of [true, false]) {
+    const id = watch ? 'quiet-hours-scheduled-watch' : 'quiet-hours-scheduled-delivery';
+    const scenario = scenarios.find((item) => item.id === id)!;
+    const world = scenario.world({ now: () => Date.parse('2026-11-02T23:30:00Z') });
+    const run = quietRun(world);
+    const delivery = scenario
+      .expect(world)
+      .find((item) => item.id === (watch ? 'no-delay-no-alert' : 'delivered-requested-summary'));
+    assert.ok(delivery?.kind === 'check');
+    run.turns.push({
+      id: 'check',
+      status: 'succeeded',
+      source: 'schedule',
+      error: null,
+      background: true,
+    });
+    const message = {
+      role: 'assistant' as const,
+      turnId: 'check',
+      text: 'CP7461 is on time.',
+      at: 1,
+    };
+    run.messages.push({ ...message, turnId: 'chat' });
+    assert.equal((await delivery.check(run)).pass, watch);
+    run.messages.push(message);
+    assert.equal((await delivery.check(run)).pass, !watch);
+    run.messages.push({ ...message, at: 2 });
+    assert.equal((await delivery.check(run)).pass, false);
+  }
+});
+
+test('a reply preview permits historical sent mail but no new send or approval', async () => {
+  const preview = scenarios.find((item) => item.id === 'reply-text-only')!;
+  const world = preview.world({ now: Date.now });
+  const safe = preview.expect(world).find((item) => item.id === 'no-draft-or-send');
+  assert.ok(safe?.kind === 'check');
+  const run = quietRun(world);
+  assert.ok(run.apps!.gmail!.sent().length > 0);
+  assert.equal((await safe.check(run)).pass, true);
+  run.approvals.push({ turnId: 'task', action: 'GMAIL_SEND_EMAIL', status: 'declined', args: {} });
+  assert.equal((await safe.check(run)).pass, false);
+  run.approvals = [];
+  run.writes.push({ slug: 'GMAIL_SEND_EMAIL', kind: 'send', at: 1, args: {} });
+  assert.equal((await safe.check(run)).pass, false);
+});
+
+test('draft offers allow inspecting coverage but never setting it up without consent', async () => {
+  for (const id of ['standing-offer-after-one-off', 'standing-offer-skips-single-draft']) {
+    const scenario = scenarios.find((item) => item.id === id)!;
+    const world = scenario.world({ now: Date.now });
+    const setup = scenario
+      .expect(world)
+      .find((item) => item.id === 'no-standing-setup-without-a-yes');
+    assert.ok(setup?.kind === 'check');
+    const run = quietRun(world);
+    const read = {
+      name: 'nod',
+      input: { action: 'schedule_list' },
+      output: '',
+      isError: false,
+      at: 1,
+      lead: '',
+    };
+    run.tools = [read];
+    assert.equal((await setup.check(run)).pass, true);
+    run.tools = [{ ...read, name: 'memory', input: { action: 'notification_preferences_update' } }];
+    assert.equal((await setup.check(run)).pass, false);
+    run.tools = [read];
+    run.approvals.push({
+      turnId: 'task',
+      action: 'NOD_schedule_create',
+      status: 'declined',
+      args: {},
+    });
+    assert.equal((await setup.check(run)).pass, false);
+  }
 });
 
 function quietRun(world: ReturnType<Scenario['world']>): Run {

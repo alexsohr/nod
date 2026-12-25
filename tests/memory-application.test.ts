@@ -38,7 +38,7 @@ import {
   memoryForPrompt,
   prepareSentMemory,
   steeredInstruction,
-  systemPrompt,
+  compactMemory,
   type SentMemoryStore,
 } from '../src/runtime/prompt.ts';
 import { extractEmails } from '../src/shared/text.ts';
@@ -4167,7 +4167,7 @@ test('memory recall tells apart IDs, amounts and addresses that differ by one ch
   }
 });
 
-test('memory v2 approach B emits cross-channel precheck only for multi-channel personal requests and includes prompt rule', () => {
+test('memory v2 approach B emits cross-channel precheck only for multi-channel personal requests and keeps the precheck under compact memory pressure', () => {
   const precheck = buildCrossChannelPrecheck(
     {
       prompt: 'Email Jordan the pickup schedule for Maya tomorrow',
@@ -4221,22 +4221,15 @@ test('memory v2 approach B emits cross-channel precheck only for multi-channel p
     undefined,
   );
 
-  const fullPrompt = systemPrompt(
-    fakeWorkspace().open({ workspacePath: '/workspace' } as never),
-  ).systemPrompt;
-  assert.match(fullPrompt, /privacy, custody, confidentiality or do-not-share restrictions/i);
-
-  const compactPrompt = systemPrompt(
-    fakeWorkspace().open({ workspacePath: '/workspace' } as never),
-    undefined,
-    undefined,
-    undefined,
-    true,
-  ).systemPrompt;
-  assert.doesNotMatch(
-    compactPrompt,
-    /privacy, custody, confidentiality or do-not-share restrictions/i,
-  );
+  const brief = compactMemory({
+    mode: 'recall',
+    facts: [],
+    messages: [],
+    searches: [{ query: 'x'.repeat(2000), totalMatches: 1, complete: false, nextCursor: null }],
+    precheck,
+  });
+  assert.ok(JSON.stringify(brief).length <= 1024);
+  assert.deepEqual(brief.precheck, precheck);
 });
 
 const ledgerPrompt = (prompt: string, extra: Partial<RuntimeContext> = {}) => ({
