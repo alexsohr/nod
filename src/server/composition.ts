@@ -62,8 +62,11 @@ import { localeRegion, timeZoneRegion } from '../shared/date-locale.ts';
 import type { ObservationProvider, ObservationSource } from '../ports/proactivity.ts';
 import {
   ScheduledAppReadError,
+  ScheduledEmailError,
   awaitScheduledReadRetry,
   randomScheduledReadRetryDelayMs,
+  refusedBeforeForwarding,
+  sendsEmail,
   connectionCode,
   type IntegrationProvider,
 } from '../ports/integrations.ts';
@@ -905,6 +908,24 @@ function transientAppFailure(error: unknown): { coded: boolean } | undefined {
       : status === 429 || (status >= 500 && status <= 599);
   if (!transient) return undefined;
   return { coded: connectionCode(failure.data.code) !== undefined };
+}
+
+function emailNotSent(error: unknown) {
+  const failure = z
+    .object({
+      upstreamStatus: z.number().optional(),
+      status: z.number().optional(),
+      code: z.string().optional(),
+      notRun: z.boolean().optional(),
+    })
+    .safeParse(error);
+  if (!failure.success) return false;
+  const status = failure.data.upstreamStatus ?? failure.data.status;
+  return (
+    failure.data.notRun === true ||
+    refusedBeforeForwarding(failure.data.code) ||
+    (status !== undefined && status >= 400 && status < 500 && status !== 408 && status !== 409)
+  );
 }
 
 const devTools = developmentMode && !desktopMode;
@@ -3225,6 +3246,14 @@ async function initializeApplication(
               work,
             );
           } catch (error) {
+            if (scheduled && work === 'action' && sendsEmail(action)) {
+              if (options.signal?.aborted) throw error;
+              throw new ScheduledEmailError(
+                safeIntegrationFailure(error, 2_000),
+                emailNotSent(error),
+                Boolean(transientAppFailure(error)),
+              );
+            }
             const interactiveFailure =
               work === 'read' && action !== 'SEARCH_TOOLS' ? transientAppFailure(error) : undefined;
             if (
