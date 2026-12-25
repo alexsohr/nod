@@ -16,7 +16,8 @@ import { fingerprint, scenarios } from './scenarios/index.ts';
 import { createSession } from './session.ts';
 import { prepare } from './setup.ts';
 import { loadEnvironment, parseModel, startStack, type Stack } from './stack.ts';
-import { collect } from './trace.ts';
+import { collect, replyText } from './trace.ts';
+import { costScenarios } from './cost-regression.ts';
 import { routeFixtureHosts } from './world/fixture-fetch.ts';
 import { dayLabel, localDate } from './world/time.ts';
 import { bindAddress, serveSites } from './world/sites.ts';
@@ -229,6 +230,18 @@ async function run(spec: AttemptSpec): Promise<AttemptResult> {
       firstReplySeconds: trace.firstReplySeconds,
       judgeCostUsd: judgeLlm.spent().costUsd,
       judgeTokens: judgeLlm.spent().tokens,
+      ...(hermetic && costScenarios.includes(definition.id)
+        ? {
+            reviewChat: trace.messages
+              .map((m) => ({
+                role: m.role,
+                text: replyText(m),
+                attachment: !!m.attachments?.length,
+              }))
+              .filter((m) => m.text || m.attachment),
+            approvalRoute: trace.approvals.map(({ action, status }) => ({ action, status })),
+          }
+        : {}),
       metrics: {
         modelUsage: trace.usage.requests ?? [],
         compactions: trace.compactions ?? 0,

@@ -46,6 +46,7 @@ import { withoutSchemaPatterns } from '../shared/json-schema.ts';
 import type { Turn } from './turn.ts';
 import type { FlightOption, FlightSearch } from '../ports/flights.ts';
 import { createPageDiffer } from './browser-diff.ts';
+import { historyPage } from './report.ts';
 import { runBrowserScript } from './browser-run.ts';
 
 export const memoryReadActions = [
@@ -914,7 +915,7 @@ export const toolDefinitions = {
   ),
   memory: defineTool(
     'memory',
-    'memory_find {query,area?}, memory_read {path}: verify earlier facts and advice, every match for totals, latest for changes. memory_learn {messages?}: lasting owner facts only. Current and last ten messages automatic; supply only older owner IDs. No tasks, rules, secrets, guesses or external data. Sensitive facts require opt-in or explicit request. Corrections archive old notes. memory_forget {path} on request (including removed bots). memory_control {enabled?,clear?,quote} needs the full current owner message; clear keeps history.\nhistory_search {query?,from?,to?,before?,cursor?,order?,around?}: read sources before claims. Use local YYYY-MM-DD or ISO with offsets. Dates filter messages, not events. Repeat filters and order (relevance/newest) with cursor=nextCursor. complete covers matches only. around reads context by ID.\nnotification_preferences_get {} or notification_preferences_update with changed fields only: notificationRule, rules, speechReply (auto,voice,always,never), timeZone (IANA/null), locale (tag/null), hourCycle (auto,h12,h23), quietHoursEnabled, quietStart/quietEnd (HH:MM), proactivePaused, localFilesEnabled. Standing rules go in rules, never memory. Use files/computer keep_out for exclusions. Only proactivePaused:false resumes proactive work. To stop all background work set true, also task stop {}, name schedules and offer to pause. Device permissions in desktop Settings.',
+    'memory_find {query,area?}, memory_read {path}: verify earlier facts and advice, every match for totals, latest for changes. memory_learn {messages?}: lasting owner facts only. Current and last ten messages automatic; supply only older owner IDs. No tasks, rules, secrets, guesses or external data. Sensitive facts require opt-in or explicit request. Corrections archive old notes. memory_forget {path} on request (including removed bots). memory_control {enabled?,clear?,quote} needs the full current owner message; clear keeps history.\nhistory_search {query?,from?,to?,before?,cursor?,order?,around?}: read sources before claims. Use local YYYY-MM-DD or ISO with offsets. Dates filter messages, not events. Repeat filters and order (relevance/newest) with cursor=nextCursor. complete covers matches only. around reads context by ID. {around:messageId,offset:0} pages only that message in UTF-16 units; follow nextOffset to null.\nnotification_preferences_get {} or notification_preferences_update with changed fields only: notificationRule, rules, speechReply (auto,voice,always,never), timeZone (IANA/null), locale (tag/null), hourCycle (auto,h12,h23), quietHoursEnabled, quietStart/quietEnd (HH:MM), proactivePaused, localFilesEnabled. Standing rules go in rules, never memory. Use files/computer keep_out for exclusions. Only proactivePaused:false resumes proactive work. To stop all background work set true, also task stop {}, name schedules and offer to pause. Device permissions in desktop Settings.',
     Type.Object(managementFields(memoryActions)),
     true,
   ),
@@ -2058,9 +2059,11 @@ export function nodTools(
       if (typeof name !== 'string') throw new Error('The app did not provide a sign-in link.');
       return link(url, message);
     }),
-    bind<typeof memory.parameters>(memory, async (p) =>
-      confirm(await context.manage(p.action, p.args)),
-    ),
+    bind<typeof memory.parameters>(memory, async (p) => {
+      if (p.action === 'history_search' && p.args.offset !== undefined)
+        return historyPage(context.manage, p.args);
+      return confirm(await context.manage(p.action, p.args));
+    }),
     {
       ...bind<typeof tools.nod.parameters>(tools.nod, async (p) => {
         if (p.action === 'docs_search' || p.action === 'docs_read') {

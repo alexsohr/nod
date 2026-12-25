@@ -118,6 +118,11 @@ export interface RuntimeContext {
   background?: boolean;
   scheduledRun?: boolean;
   scheduleCache?: 'short' | 'long';
+  scheduleReadPlan?: Array<{
+    action: string;
+    connectionId: string;
+    inputSchema: Record<string, unknown>;
+  }>;
   model?: ModelSelection;
   modelChosen?: boolean;
   delegateModel?: ModelSelection;

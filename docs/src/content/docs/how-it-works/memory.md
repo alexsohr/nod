@@ -84,6 +84,10 @@ On a resumed conversation turn, Nod skips unchanged facts and messages it alread
 
 `history_search` returns `totalMatches`, `nextCursor` and `complete`. Continue with `cursor: nextCursor`, keeping the same query, dates and order. `before` limits the message date; it is not a relevance-page cursor. `order` can be `relevance` or `newest`. Dates filter when messages were sent, not when their events happened. A reset conversation is not searched.
 
+For a long pasted report, Nod can represent repeated rows as a template and ordered numeric columns. Different lines stay in place. If the whole message would become rows, Nod keeps the original text instead. The compact form does not replace the message or create a personal memory note. The model is told to read the original for exact row details and to inspect every page for a comprehensive review.
+
+To read an original message in pages without a tool preview cutting off the text, use `history_search` in Codemode with `around` set to its message ID and `offset: 0`. Follow `nextOffset` until it is null. Each page holds up to 8,000 UTF-16 code units and never splits a surrogate pair. The same conversation access rules apply.
+
 Counts need all relevant searches, event dates, duplicate removal and the requested conditions.
 
 :::caution[Search coverage]
@@ -119,7 +123,7 @@ This is one call to the memory model per save, about $0.0002 with GPT-6 Luna, ma
 
 So a fact from a web page, an email, a tool result or Nod's own reply can't be saved, even when it fools Pi, and neither can an event or scheduled run, or a session that started from one.
 
-Nod saves notes without a notice in chat, Telegram or WhatsApp. The memory model keeps an exception as a separate note. For example, a different start time on Fridays keeps the usual start time for the other days. A correction can replace a note if the whole note is out of date.
+Nod saves notes without a notice in chat, Telegram or WhatsApp. The memory model keeps an exception as a separate note. For example, a different start time on Fridays keeps the usual start time for the other days. When you correct a fact or report a completed change, Nod can archive the old note and save the new one. A note about where you live now can replace an outdated address, but not a record of a past move, a future plan or another person's address.
 
 A note that repeats an existing one adds the new message as evidence to it, and confirms it if it was only learned in the background.
 

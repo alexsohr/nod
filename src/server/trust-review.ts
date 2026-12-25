@@ -29,14 +29,13 @@ export function createTrustReview(options: {
       const { action } = input as Parameters<typeof trustDecision>[0];
       if (action && !readAllowed(action.name, action.arguments ?? {})) return { readOnly: false };
     }
-    const llmQuestion =
-      question && question.name !== 'readOnly'
-        ? {
-            name: question.name,
-            choices: question.choices,
-            ...(question.instructions ? { instructions: question.instructions } : {}),
-          }
-        : undefined;
+    const llmQuestion = question
+      ? {
+          name: question.name,
+          choices: question.choices,
+          ...(question.instructions ? { instructions: question.instructions } : {}),
+        }
+      : undefined;
     const decisions = options.decisions?.select
       ? await options.decisions.select(signal)
       : options.decisions;
