@@ -1050,7 +1050,15 @@ export function createAgentRuntime(dependencies: {
                 ? context.timeZone
                 : undefined,
             );
-          else if (!nested && !notice) {
+          else if (
+            !nested &&
+            !notice &&
+            !(
+              name === 'memory' &&
+              action === 'history_search' &&
+              (params as { args?: { offset?: unknown } }).args?.offset !== undefined
+            )
+          ) {
             const times = localResultTimes(
               result.content.flatMap((part) => (part.type === 'text' ? [part.text] : [])),
               context.timeZone,
@@ -1345,7 +1353,7 @@ export function createAgentRuntime(dependencies: {
                           `Invalid ${name} arguments${error ? ` at ${error.path || '/'}: ${error.message}` : ''}.`,
                         );
                       }
-                      return execute(params);
+                      return execute(params, options?.fitsOutput);
                     },
                     { execution: turn.execution, nested: Boolean(options?.nested), tracker },
                   );

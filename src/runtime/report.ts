@@ -75,7 +75,11 @@ export async function currentReport(context: RuntimeContext) {
   if (source?.role === 'user' && source.text === context.prompt) return packed;
 }
 
-export async function historyPage(manage: RuntimeContext['manage'], args: Record<string, unknown>) {
+export async function historyPage(
+  manage: RuntimeContext['manage'],
+  args: Record<string, unknown>,
+  fitsOutput?: (text: string) => boolean,
+) {
   const { around, offset } = args;
   if (
     typeof around !== 'string' ||
@@ -90,14 +94,31 @@ export async function historyPage(manage: RuntimeContext['manage'], args: Record
   const splitsPair = (at: number) => /[\uDC00-\uDFFF]/.test(text.charAt(at));
   if (offset > text.length || splitsPair(offset))
     throw new Error('The history offset is outside the message or splits a character.');
-  let end = Math.min(text.length, offset + 8000);
-  if (splitsPair(end)) end--;
-  return {
+  const page = (end: number) => ({
     id,
     role,
     offset,
     text: text.slice(offset, end),
     totalLength: text.length,
     nextOffset: end < text.length ? end : null,
-  };
+  });
+  let end = Math.min(text.length, offset + 8000);
+  if (splitsPair(end)) end--;
+  const full = page(end);
+  if (!fitsOutput || fitsOutput(JSON.stringify(full))) return full;
+  let low = offset;
+  while (low < end) {
+    let mid = Math.ceil((low + end) / 2);
+    if (splitsPair(mid)) mid++;
+    if (fitsOutput(JSON.stringify(page(mid)))) low = mid;
+    else {
+      end = mid - 1;
+      if (splitsPair(end)) end--;
+    }
+  }
+  if (low <= offset)
+    throw new Error(
+      'Not enough room for a history page. Read it in Codemode or call history_search on its own.',
+    );
+  return page(low);
 }

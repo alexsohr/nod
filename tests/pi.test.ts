@@ -937,6 +937,77 @@ test('small Pi sessions save full output and keep nested results available to sc
   await session.dispose();
 });
 
+test('compact history pages preserve every character and cursor without a workspace preview', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'nod-history-output-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const id = randomUUID();
+  const text = 'x'.repeat(7999) + '🌱' + '丹麦🙂\n"\\\t'.repeat(1500);
+  const pi = createPiAgent({
+    provider: 'compatible',
+    resolve: async () => smallContextAccess('compatible', 'fixture-history', 8192),
+    sessionRoot: directory,
+    createSession: async (options) => {
+      memory = options!.customTools!.find((tool) => tool.name === 'memory')!;
+      return createAgentSession(options);
+    },
+  });
+  let memory: ToolDefinition;
+  const pages: string[] = [];
+  const runtime = createAgentRuntime({
+    agent: {
+      open: async (input) => {
+        const session = await pi.open(input);
+        return {
+          ...session,
+          prompt: async () => {
+            const read = async (call: string, offset: number) => {
+              const result = await memory.execute(
+                call,
+                { action: 'history_search', args: { around: id, offset } },
+                undefined,
+                undefined,
+                undefined as never,
+              );
+              return result.content.find((part) => part.type === 'text')!.text;
+            };
+            pages.push(await read('script/nested', 0));
+            let offset = 0;
+            while (offset < text.length) {
+              const raw = await read('page-' + offset, offset);
+              pages.push(raw);
+              if (!raw.startsWith('{')) break;
+              const next = JSON.parse(raw).nextOffset;
+              if (!(next > offset)) break;
+              offset = next;
+            }
+            input.onEvent({ type: 'final', text: 'Read the synthetic report.' });
+          },
+        };
+      },
+      dispose: () => pi.dispose(),
+    },
+    workspace: fakeWorkspace(),
+    computer: fakeComputer(),
+  });
+  t.after(() => runtime.dispose());
+  await runtime.runTurn({
+    ...context(directory),
+    manage: async () => ({ messages: [{ id, role: 'user', text, shortened: false }] }),
+  });
+  assert.equal(JSON.parse(pages.shift()!).text, text.slice(0, 7999));
+  let copy = '';
+  for (const raw of pages) {
+    assert.ok(Buffer.byteLength(raw) <= 4096);
+    assert.ok(raw.startsWith('{'), raw.slice(0, 180));
+    const page = JSON.parse(raw);
+    assert.equal(page.offset, copy.length);
+    assert.ok(page.text.length > 0 && page.text.isWellFormed());
+    copy += page.text;
+    assert.equal(page.nextOffset, copy.length < text.length ? copy.length : null);
+  }
+  assert.equal(copy, text);
+});
+
 test('an oversized result keeps an inline preview while the workspace is unavailable', async () => {
   const { createContextOutput } = await import('../src/providers/pi/context-output.ts');
   let commands = 0;

@@ -1086,7 +1086,7 @@ interface NodTool<P extends TSchema = TSchema> {
   parameters: P;
   eager?: boolean;
   companions?: AgentToolMetadata['companions'];
-  execute(params: Static<P>): Promise<unknown>;
+  execute(params: Static<P>, fitsOutput?: (text: string) => boolean): Promise<unknown>;
 }
 
 function bind<P extends TSchema>(
@@ -1098,14 +1098,14 @@ function bind<P extends TSchema>(
     eager?: boolean;
     companions?: readonly string[];
   },
-  execute: (params: Static<P>) => Promise<unknown>,
+  execute: NodTool<P>['execute'],
 ): NodTool {
   const { strict, ...tool } = definition;
   const forms = validForms(strict);
   return {
     ...tool,
     execute: forms
-      ? async (params: Static<P>) => {
+      ? async (params: Static<P>, fitsOutput?: (text: string) => boolean) => {
           const members = unionOfObjects(strict);
           const selected =
             ['action', 'kind']
@@ -1124,7 +1124,7 @@ function bind<P extends TSchema>(
               .join('; ');
             throw new Error(`Invalid ${tool.name} input: ${errors}. Valid forms: ${forms}.`);
           }
-          return execute(params);
+          return execute(params, fitsOutput);
         }
       : execute,
   } as NodTool;
@@ -2059,9 +2059,9 @@ export function nodTools(
       if (typeof name !== 'string') throw new Error('The app did not provide a sign-in link.');
       return link(url, message);
     }),
-    bind<typeof memory.parameters>(memory, async (p) => {
+    bind<typeof memory.parameters>(memory, async (p, fitsOutput) => {
       if (p.action === 'history_search' && p.args.offset !== undefined)
-        return historyPage(context.manage, p.args);
+        return historyPage(context.manage, p.args, fitsOutput);
       return confirm(await context.manage(p.action, p.args));
     }),
     {
