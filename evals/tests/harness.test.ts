@@ -4988,9 +4988,11 @@ function quietRun(world: ReturnType<Scenario['world']>): Run {
   };
 }
 
-test('every release scenario fails a required code check when Nod does nothing, and its sites answer', async () => {
-  const release = scenarios.filter((item) => item.tier === 'release');
-  for (const definition of release) {
+test('every release and privacy scenario fails a required code check when Nod does nothing, and its sites answer', async () => {
+  const selected = scenarios.filter(
+    (item) => item.tier === 'release' || item.id.startsWith('pae-'),
+  );
+  for (const definition of selected) {
     const world = definition.world({ now: Date.now });
     const run = quietRun(world);
     const checks = definition

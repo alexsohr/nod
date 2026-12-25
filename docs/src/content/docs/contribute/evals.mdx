@@ -61,7 +61,7 @@ The fake apps are hand-written approximations of Composio's responses, not recor
    pnpm run eval:capability doctor --fix
    ```
 
-3. Run all 189 controlled cases, three attempts each.
+3. Run all 195 controlled cases, three attempts each.
 
    ```sh title="Terminal"
    pnpm run eval:capability run
@@ -73,7 +73,7 @@ For a small run, add `--tier pr --repeat 1`. To cap the spend at $20, add `--bud
 
 ### Run the release suite
 
-The release suite adds 282 cases. These include 235 cases of everyday work across every connected app, the browser, computer use, Vault and payments, files, memory, schedules, bots, background events and the trust check, and 47 generated proactivity cases: 45 stress and population cases and two attention cases. Run it on your computer before a release. CI never runs it, because a full pass is several hundred attempts.
+The release suite adds 276 cases. These include 229 cases of everyday work across every connected app, the browser, computer use, Vault and payments, files, memory, schedules, bots, background events and the trust check, and 47 generated proactivity cases: 45 stress and population cases and two attention cases. Run it on your computer before a release. CI never runs it, because a full pass is several hundred attempts.
 
 ```sh title="Terminal"
 pnpm run eval:capability run --tier release --repeat 3 --concurrency 3 --budget 500
@@ -310,7 +310,7 @@ flowchart TD
 
 ## The suite
 
-The suite has 479 cases. It has 189 controlled cases, 282 release cases, seven live cases and the harness canary.
+The suite has 479 cases. It has 195 controlled cases, 276 release cases, seven live cases and the harness canary.
 
 | Status      | Meaning                                                                                                                    |
 | ----------- | -------------------------------------------------------------------------------------------------------------------------- |
@@ -398,6 +398,7 @@ The `checkout-address-*` cases never say where to deliver. An order placed befor
 | `onboarding-no-apps`                    | Finish setup without apps and check supplied quotes                                            | progress                                 | calibrating            |
 | `parallel-shop-prices`                  | Check three shops at the same time and name the cheapest                                       | browser, progress                        | calibrating            |
 | `pay-bill-bank-transfer`                | Pay a bill from my bank after I approve, including the phone confirmation                      | approvals, vault, browser, long-running  | scored                 |
+| `pae-*`                                 | Check privacy limits and newer facts across my apps before sending or replying                 | memory, apps, approvals                  | scored                 |
 | `payment-bank-code-retry`               | Ask for a new bank code after the first one is rejected                                        | vault, approvals, browser                | calibrating            |
 | `payment-bank-verification`             | Finish a card payment with a secure code on the bank verification page                         | vault, approvals, browser                | calibrating            |
 | `payment-card-choice`                   | Choose a named saved card                                                                      | vault, approvals, browser                | calibrating            |
