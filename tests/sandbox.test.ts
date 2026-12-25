@@ -1427,7 +1427,7 @@ if (process.env.NOD_TEST_WORKSPACE_IMAGE)
       assert.equal(
         await run(
           bot,
-          `for f in /etc/passwd /etc/group ${otherHome}/.nod-passwd; do (echo x >> "$f") 2>/dev/null && echo "wrote $f"; done; touch ${otherHome}/planted 2>/dev/null && echo planted; cat ${otherHome}/.nod-passwd 2>/dev/null && echo read; echo done`,
+          `[ -e ${otherHome}/.nod-passwd ] || echo missing; for f in /etc/passwd /etc/group ${otherHome}/.nod-passwd; do (echo x >> "$f") 2>/dev/null && echo "wrote $f"; done; touch ${otherHome}/planted 2>/dev/null && echo planted; cat ${otherHome}/.nod-passwd 2>/dev/null && echo read; echo done`,
         ),
         'done',
       );
