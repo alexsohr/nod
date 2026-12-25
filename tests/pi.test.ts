@@ -3782,8 +3782,8 @@ test('task handoff shows only the start message unless a steered request needs a
                 await input.tools
                   .find((tool) => tool.name === 'task')!
                   .execute({ action: 'reply', ids: [randomUUID()] });
-              } else
-                await input.tools
+              } else {
+                const receipt = await input.tools
                   .find((tool) => tool.name === 'task')!
                   .execute({
                     action: 'start',
@@ -3793,6 +3793,11 @@ test('task handoff shows only the start message unless a steered request needs a
                     message: startMessage,
                     ...('startsSteered' in scenario ? { request: steeredId } : {}),
                   });
+                const body = JSON.stringify(receipt.content);
+                assert.ok(body.includes('synthetic-id'));
+                assert.equal(body.includes('synthetic blocker'), 'works' in scenario);
+                assert.ok(!body.includes('Redundant task description') || 'works' in scenario);
+              }
               if ('works' in scenario)
                 refused = await input.tools
                   .find((tool) => tool.name === 'manage_apps')!
@@ -3825,7 +3830,12 @@ test('task handoff shows only the start message unless a steered request needs a
           ...context(directory),
           turnId: randomUUID(),
           prompt: 'Review my synthetic inbox and report urgent messages.',
-          task: async () => ({ id: randomUUID() }),
+          task: async () => ({
+            id: 'synthetic-id',
+            status: 'queued',
+            doneWhen: 'Redundant task description',
+            question: 'works' in scenario ? 'synthetic blocker' : null,
+          }),
           reply: async (text) => {
             posted.push(text);
           },
@@ -10492,6 +10502,7 @@ test('the model can read all app fields in record order and the untrusted result
   for (const tool of ['apps', remote]) {
     for (const rows of [
       items,
+      items.slice(0, 6),
       items.map((item, i) => ({
         ...item,
         ...Object.fromEntries(
@@ -10530,14 +10541,16 @@ test('the model can read all app fields in record order and the untrusted result
 
 test('chat and task requests share a cache boundary without sharing their tool sets or paths', async () => {
   const sharedSystemPrompt = 'Shared instructions.';
-  for (const [provider, id, method] of [
+  for (const [provider, id, method, sharedDelivery = false] of [
     ['anthropic', 'claude-opus-5-5'],
     ['anthropic', 'claude-sonnet-5-5'],
     ['openai', 'gpt-6.2-sol'],
+    ['openai', 'gpt-6.2-sol', undefined, true],
     ['openai', 'gpt-6.2-sol', 'subscription'],
   ] as const) {
     const { runtime, model } = await createPiModelRuntime(await access(provider, id, method), {
       sharedSystemPrompt,
+      sharedDelivery,
     });
     const requests: Array<Record<string, any>> = [];
     for (const role of ['chat', 'task']) {
@@ -10551,7 +10564,7 @@ test('chat and task requests share a cache boundary without sharing their tool s
             timestamp: 1,
             toolsAdded: tools.map((name) => ({
               name,
-              description: name === 'send_message' ? role : name,
+              description: name === 'send_message' && !sharedDelivery ? role : name,
               parameters: { type: 'object', properties: {} },
             })),
           },
@@ -10577,7 +10590,10 @@ test('chat and task requests share a cache boundary without sharing their tool s
           ? body.tools.filter((tool: any) => !tool.defer_loading)
           : body.input.flatMap((item: any) => item.tools ?? []);
       assert.deepEqual(definitions.map((tool: any) => tool.name).sort(), tools.sort());
-      assert.equal(definitions.find((tool: any) => tool.name === 'send_message').description, role);
+      assert.equal(
+        definitions.find((tool: any) => tool.name === 'send_message').description,
+        sharedDelivery ? 'send_message' : role,
+      );
       assert.ok(JSON.stringify(body).includes('/workspace/' + role));
       if (provider === 'anthropic') {
         const marked = body.system.filter((block: any) => block.cache_control);
@@ -10613,6 +10629,7 @@ test('chat and task requests share a cache boundary without sharing their tool s
     const shared = boundary(requests[0]!);
     assert.deepEqual(shared, boundary(requests[1]!));
     assert.ok(JSON.stringify(shared).includes('write'));
+    assert.equal(JSON.stringify(shared).includes('send_message'), sharedDelivery);
   }
 });
 

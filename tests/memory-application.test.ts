@@ -4318,6 +4318,50 @@ test('memory v2 approach C builds deterministic action-ledger across compactions
   assert.doesNotMatch(ledger, /supersecretvalue123/);
 });
 
+test('recalled evidence references only identical visible history and keeps provenance and restrictions', () => {
+  const text = 'Owner record with a private condition. '.repeat(10);
+  const entry = {
+    id: 'same',
+    role: 'user',
+    text,
+    at: '2026-11-08T09:00:00Z',
+    shortened: false,
+    updateCheck: true,
+  };
+  const precheck = { channels: ['mail'], entities: ['Sam'], checkFor: ['confidential'] };
+  const prompt = ledgerPrompt('Review the records.', {
+    history: [
+      entry,
+      { ...entry, id: 'different', text: 'Superseded' },
+      { ...entry, id: 'wrong-role', role: 'assistant' },
+      { ...entry, id: 'partial' },
+    ],
+    memoryBrief: {
+      mode: 'recall',
+      facts: [],
+      searches: [],
+      precheck,
+      messages: [
+        entry,
+        { ...entry, id: 'different' },
+        { ...entry, id: 'wrong-role' },
+        { ...entry, id: 'partial', shortened: true },
+        { ...entry, id: 'missing' },
+      ],
+    },
+  });
+  const data = JSON.parse(prompt.content.split('Request data (JSON):\n')[1]!);
+  const recall = JSON.parse(data.memoryForThisRequest.split('\n').at(-2));
+  assert.deepEqual(recall.precheck, precheck);
+  const [first, ...rest] = recall.messages;
+  assert.equal(first.textFrom, 'recentConversation[0].text');
+  assert.deepEqual(
+    { ...first, textFrom: undefined, text: data.recentConversation[0].text },
+    { ...entry, textFrom: undefined },
+  );
+  assert.ok(rest.every((item: typeof entry) => item.text === text));
+});
+
 test('memory v2 prepareSentMemory does not repeat messages when updateCheck flips across turns', () => {
   const store: SentMemoryStore = new Map();
   const baseMessage = {

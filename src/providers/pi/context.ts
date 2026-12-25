@@ -131,7 +131,7 @@ export function appResult(message: ToolResultMessage): ToolResultMessage {
     content.length !== 1 ||
     part?.type !== 'text' ||
     (tool !== 'apps' && !tool.startsWith('mcp__')) ||
-    part.text.length < 4096
+    part.text.length < 1536
   )
     return message;
   const { text } = part;
@@ -147,11 +147,11 @@ export function appResult(message: ToolResultMessage): ToolResultMessage {
     if (!body || typeof body !== 'object') return message;
     const lists = Array.isArray(body)
       ? []
-      : Object.keys(body).filter((key) => Array.isArray(body[key]) && body[key].length >= 10);
+      : Object.keys(body).filter((key) => Array.isArray(body[key]) && body[key].length >= 4);
     const [key] = lists;
     if (lists.length > 1 || (key && !/^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/.test(key))) return message;
     const list = key ? body[key] : body;
-    if (!Array.isArray(list) || list.length < 10) return message;
+    if (!Array.isArray(list) || list.length < 4) return message;
     if (list.some((item) => !item || typeof item !== 'object' || Array.isArray(item)))
       return message;
     const path = '$' + (body === data ? '' : '.data') + (key ? '.' + key : '');

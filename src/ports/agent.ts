@@ -339,6 +339,7 @@ export interface AgentToolMetadata {
   deferred?: { namespace: string; description: string; guide?: string };
 }
 export interface AgentTool extends AgentToolMetadata {
+  shared?: boolean;
   parallel?: boolean;
   early?: boolean;
   execute(args: Record<string, unknown>, options?: { nested?: boolean }): Promise<AgentToolResult>;

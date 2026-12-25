@@ -716,6 +716,7 @@ export function createPiAgent(options: {
       const runtimeOptions: Parameters<typeof createPiModelRuntime>[1] = {
         automatic: input.automatic,
         sharedSystemPrompt: input.sharedSystemPrompt,
+        sharedDelivery: input.tools.some((tool) => tool.name === 'send_message' && tool.shared),
         helperContext: ephemeral ? () => input.ownerContext : undefined,
         trace:
           traces &&
