@@ -40,7 +40,6 @@ import {
 import type { Computer, Workspace, WorkspaceSession } from '../ports/computer.ts';
 import { BrowserActionError } from '../ports/computer.ts';
 import {
-  emailIdentity,
   integrationResultSucceeded,
   ScheduledAppReadError,
   ScheduledEmailError,
@@ -1419,6 +1418,7 @@ export function createAgentRuntime(dependencies: {
             let ranAsRead = false;
             let reportedReadResult: boolean | undefined;
             const source = JSON.stringify([action, args.connectionId, args.tool]);
+            const email = JSON.stringify(args);
             const result = await context
               .integration(
                 action,
@@ -1438,15 +1438,12 @@ export function createAgentRuntime(dependencies: {
                 if (error instanceof ScheduledAppReadError && error.outage)
                   appOutages.set(source, (dependencies.redactError ?? String)(error.message));
                 if (error instanceof ScheduledEmailError)
-                  failedEmails.set(
-                    emailIdentity(args),
-                    (dependencies.redactError ?? String)(error.message),
-                  );
+                  failedEmails.set(email, (dependencies.redactError ?? String)(error.message));
                 throw error;
               });
             if (reportedReadResult ?? integrationResultSucceeded(action, result)) {
               appOutages.delete(source);
-              if (sendsEmail(action)) failedEmails.delete(emailIdentity(args));
+              if (sendsEmail(action)) failedEmails.delete(email);
               if (action === 'SEARCH_TOOLS') appSearchFailure = undefined;
               else if (ranAsRead) appReadSucceeded = true;
               else appActed = true;
