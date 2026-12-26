@@ -5193,7 +5193,13 @@ test(
     t.after(() => telegram.close());
     transport.post = (input) =>
       telegram.post({ ...input, accountId: '987', threadId: 'telegram:123456' });
-    const channels = await create();
+    let versions = 0;
+    const channels = await create({
+      present: async (_threadId, input) =>
+        input.kind === 'delivery'
+          ? `${`${'x'.repeat(3000)}\n\n`.repeat(versions++)}${input.text}`
+          : '',
+    });
     const outbox = async () =>
       (
         await pool.query(
@@ -5223,6 +5229,21 @@ test(
       assert.deepEqual(accepted.splice(0), ['b'.repeat(3000), 'Later']);
       assert.equal((await delivery(brief.scheduleId))!.result, 'sent');
       assert.deepEqual(await notices(), []);
+
+      answers.push('accept', refusal(429, 'Too Many Requests: retry after 1', 0.05));
+      const reworded = await run(schedules, 'Synthetic reworded brief', long);
+      await pool.query('UPDATE messages SET attachments=$2 WHERE turn_id=$1', [
+        reworded.turnId,
+        JSON.stringify([{ id: randomUUID() }]),
+      ]);
+      await channels.drain();
+      await sleep(80);
+      await channels.drain();
+      assert.deepEqual(accepted.splice(0), ['a'.repeat(3000), 'b'.repeat(3000)]);
+      assert.equal(
+        (await pool.query('SELECT 1 FROM channel_outbox WHERE prepared IS NOT NULL')).rowCount,
+        0,
+      );
 
       attempts = 0;
       answers.push({
