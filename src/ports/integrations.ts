@@ -288,10 +288,11 @@ export class ScheduledEmailError extends Error {
 export function sendsEmail(action: string) {
   return /^(?:GMAIL|OUTLOOK)_(?:SEND|REPLY|FORWARD)_/.test(action);
 }
-export function emailRecipient(args: Record<string, unknown>) {
+export function emailIdentity(args: Record<string, unknown>) {
   return JSON.stringify([
     args.recipient_email ?? args.to_email ?? args.to,
     args.thread_id ?? args.message_id ?? args.draft_id,
+    args.subject,
   ]);
 }
 export function refusedBeforeForwarding(code: unknown) {

@@ -40,7 +40,7 @@ import {
 import type { Computer, Workspace, WorkspaceSession } from '../ports/computer.ts';
 import { BrowserActionError } from '../ports/computer.ts';
 import {
-  emailRecipient,
+  emailIdentity,
   integrationResultSucceeded,
   ScheduledAppReadError,
   ScheduledEmailError,
@@ -503,7 +503,7 @@ export function createAgentRuntime(dependencies: {
     let appReadSucceeded = false;
     let appActed = false;
     const appOutages = new Map<string, string>();
-    const failedEmails = new Map<string, { reason: string; outage: boolean }>();
+    const failedEmails = new Map<string, string>();
     const scheduleBlocked = () =>
       scheduledReadFailure ?? (appReadSucceeded ? undefined : (appReadFailure ?? appSearchFailure));
     let otherToolSucceeded = false;
@@ -1438,18 +1438,15 @@ export function createAgentRuntime(dependencies: {
                 if (error instanceof ScheduledAppReadError && error.outage)
                   appOutages.set(source, (dependencies.redactError ?? String)(error.message));
                 if (error instanceof ScheduledEmailError)
-                  failedEmails.set(emailRecipient(args), {
-                    reason: (dependencies.redactError ?? String)(error.message),
-                    outage: error.outage || !error.unsent,
-                  });
+                  failedEmails.set(
+                    emailIdentity(args),
+                    (dependencies.redactError ?? String)(error.message),
+                  );
                 throw error;
               });
             if (reportedReadResult ?? integrationResultSucceeded(action, result)) {
               appOutages.delete(source);
-              if (sendsEmail(action))
-                for (const [recipient, failed] of failedEmails)
-                  if (!failed.outage || recipient === emailRecipient(args))
-                    failedEmails.delete(recipient);
+              if (sendsEmail(action)) failedEmails.delete(emailIdentity(args));
               if (action === 'SEARCH_TOOLS') appSearchFailure = undefined;
               else if (ranAsRead) appReadSucceeded = true;
               else appActed = true;
@@ -2202,7 +2199,7 @@ export function createAgentRuntime(dependencies: {
         !appActed
           ? appOutages.values().next().value
           : undefined;
-      const blocked = scheduleBlocked() ?? unread ?? failedEmails.values().next().value?.reason;
+      const blocked = scheduleBlocked() ?? unread ?? failedEmails.values().next().value;
       if (status === 'succeeded' && blocked && !scheduleCompleted)
         return {
           status: 'failed',

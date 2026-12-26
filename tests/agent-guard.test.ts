@@ -4894,15 +4894,15 @@ test('delegated tool failure limits do not stop the parent or carry into another
 });
 
 test('a scheduled run fails when its email was not sent, keeps the message it wrote, and succeeds once that email is sent', async () => {
-  type Email = { to: string; fails?: 'refused' | 'unclear' | 'rejected' };
+  type Email = { to: string; subject?: string; fails?: 'refused' | 'unclear' | 'rejected' };
   const report = (emails: Email[], after: 'message' | 'browser' = 'message') => {
     const errors: string[] = [];
     return fixture(
       async (tools, emit) => {
-        for (const { to } of emails)
+        for (const { to, subject = 'Synthetic brief' } of emails)
           await call(tools, 'apps', {
             action: 'GMAIL_SEND_EMAIL',
-            args: { recipient_email: to },
+            args: { recipient_email: to, subject },
           }).catch((error: Error) => errors.push(error.message));
         if (after === 'browser') await call(tools, 'nod', { action: 'usage_get', args: {} });
         const completed = { text: 'Synthetic brief.', intent: 'final', scheduleCompleted: true };
@@ -4942,6 +4942,14 @@ test('a scheduled run fails when its email was not sent, keeps the message it wr
     [[{ to: ana, fails: 'unclear' }], /^The email may have reached its recipient/],
     [[{ to: ana, fails: 'rejected' }], /^The email was not sent\. Synthetic rejected\./],
     [[{ to: ana, fails: 'refused' }, { to: ben }], /Synthetic refused/],
+    [[{ to: ana, fails: 'rejected' }, { to: ben }], /Synthetic rejected/],
+    [
+      [
+        { to: ana, fails: 'refused' },
+        { to: ana, subject: 'Other report' },
+      ],
+      /Synthetic refused/,
+    ],
     [[{ to: ben }, { to: ana, fails: 'unclear' }], /may have reached/],
   ] as Array<[Email[], RegExp]>) {
     const lost = await report(emails);
@@ -4953,7 +4961,8 @@ test('a scheduled run fails when its email was not sent, keeps the message it wr
   for (const run of [
     await report([{ to: ana }]),
     await report([{ to: ana, fails: 'refused' }, { to: ana }]),
-    await report([{ to: 'ana', fails: 'rejected' }, { to: ana }]),
+    await report([{ to: ana, fails: 'rejected' }, { to: ana }]),
+    await report([{ to: 'ana', fails: 'rejected' }, { to: ana }], 'browser'),
     await report([{ to: ana, fails: 'refused' }], 'browser'),
   ]) {
     assert.equal(run.result.status, 'succeeded');
