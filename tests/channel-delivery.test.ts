@@ -5194,11 +5194,25 @@ test(
     transport.post = (input) =>
       telegram.post({ ...input, accountId: '987', threadId: 'telegram:123456' });
     let versions = 0;
+    let stored = true;
+    transport.channels[0]!.supportsAttachments = true;
     const channels = await create({
-      present: async (_threadId, input) =>
-        input.kind === 'delivery'
-          ? `${`${'x'.repeat(3000)}\n\n`.repeat(versions++)}${input.text}`
-          : '',
+      resolveAttachments: async () => {
+        if (!stored) throw new Error('Synthetic file was deleted.');
+        return [
+          {
+            name: 'synthetic.pdf',
+            mimeType: 'application/pdf',
+            size: 3,
+            read: async () => Buffer.from('pdf'),
+          },
+        ];
+      },
+      present: async (_threadId, input) => {
+        if (input.kind !== 'delivery') return '';
+        if (input.files) return `${input.files.join()} stayed in Nod`;
+        return `${`${'x'.repeat(3000)}\n\n`.repeat(versions++)}${input.text}`;
+      },
     });
     const outbox = async () =>
       (
@@ -5237,9 +5251,14 @@ test(
         JSON.stringify([{ id: randomUUID() }]),
       ]);
       await channels.drain();
+      stored = false;
       await sleep(80);
       await channels.drain();
-      assert.deepEqual(accepted.splice(0), ['a'.repeat(3000), 'b'.repeat(3000)]);
+      assert.deepEqual(accepted.splice(0), [
+        'a'.repeat(3000),
+        'b'.repeat(3000),
+        'synthetic\\.pdf stayed in Nod',
+      ]);
       assert.equal(
         (await pool.query('SELECT 1 FROM channel_outbox WHERE prepared IS NOT NULL')).rowCount,
         0,

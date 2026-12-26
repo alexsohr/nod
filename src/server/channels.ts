@@ -222,7 +222,11 @@ interface OutboxRow extends ChannelIdentity {
   browser_handoff: boolean;
   provider_message_ids: string[];
   refusals: number;
-  prepared: { text: string; speaker: string | null } | null;
+  prepared: {
+    text: string;
+    speaker: string | null;
+    files: Pick<MessagingAttachment, 'name' | 'mimeType' | 'size'>[];
+  } | null;
 }
 const messageSchema = z
   .object({
@@ -1620,7 +1624,10 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
         if (canDeliverAttachments) attachments = resolved;
       } catch (cause) {
         logFailure('channel_attachment_unavailable', cause);
-        attachments = undefined;
+        attachments = row.prepared?.files.map((file) => ({
+          ...file,
+          read: () => Promise.reject(cause),
+        }));
       }
     }
     let text: string;
@@ -1881,7 +1888,15 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
           !postStarted
             ? row.prepared && JSON.stringify(row.prepared)
             : retryAfterMs !== null
-              ? JSON.stringify({ text, speaker })
+              ? JSON.stringify({
+                  text,
+                  speaker,
+                  files: (attachments ?? []).map(({ name, mimeType, size }) => ({
+                    name,
+                    mimeType,
+                    size,
+                  })),
+                })
               : null,
         ],
       );
